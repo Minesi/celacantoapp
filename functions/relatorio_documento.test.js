@@ -94,22 +94,22 @@ test("extrai conclusão somente do histórico de aprovação", () => {
   assert.equal(extrairConclusao(projeto), null);
 });
 
-test("monta assinaturas a partir das transições auditadas", () => {
+test("monta assinaturas sem expor o supervisor que aprovou internamente", () => {
   const projeto = projetoFixture();
   const assinaturas = montarAssinaturas(projeto, {
     "redator@example.com": { nome: "Redator", perfil: "redator" },
     "tecnico@example.com": { nome: "Técnico", perfil: "tecnico" },
     "supervisor@example.com": { nome: "Supervisor", perfil: "supervisor" },
-  }, "2026-09-30T12:00:00Z", "outro@example.com");
+  });
 
   assert.deepEqual(assinaturas.map((item) => [item.papel, item.nome, item.funcao]), [
     ["Elaborado por", "Redator", "Elaborador"],
     ["Executado por", "Técnico", "Técnico"],
-    ["Revisado por", "Supervisor", "Supervisor"],
-    ["Aprovado por", "Supervisor", "Supervisor"],
+    ["Revisado por", "", ""],
+    ["Aprovado por", "", ""],
   ]);
   assert.equal(assinaturas[0].data, "2026-09-01T12:00:00Z");
-  assert.equal(assinaturas[2].data, "2026-09-03T12:00:00Z");
+  assert.equal(assinaturas[2].data, null);
 });
 
 test("situação cobre os estados do resumo", () => {

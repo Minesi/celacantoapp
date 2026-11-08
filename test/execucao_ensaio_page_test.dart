@@ -347,14 +347,14 @@ void main() {
     ));
     await tester.pump();
 
-    await tester.enterText(find.bySemanticsLabel('Ponto 1'), '70');
+    await tester.enterText(find.bySemanticsLabel('Ponto 1 (dB)'), '70');
     final estadoDropdown = find.byType(DropdownButtonFormField<String>);
     await tester.ensureVisible(estadoDropdown);
     await tester.tap(estadoDropdown);
     await tester.pump();
     await tester.tap(find.text('Operação').last);
     await tester.pump();
-    await tester.enterText(find.bySemanticsLabel('Ponto 1'), '72');
+    await tester.enterText(find.bySemanticsLabel('Ponto 1 (dB)'), '72');
     final concluir = find.text('Concluir Ensaio');
     await tester.ensureVisible(concluir);
     await tester.tap(concluir);

@@ -551,7 +551,7 @@ void main() {
       'Repouso',
     );
     for (var ponto = 1; ponto <= 5; ponto++) {
-      await preencherCampo(tester, campoPorRotulo('Ponto $ponto'), '60');
+      await preencherCampo(tester, campoPorRotulo('Ponto $ponto (dB)'), '60');
     }
     await escolherNoDropdown(
       tester,
@@ -559,7 +559,7 @@ void main() {
       'Operação',
     );
     for (var ponto = 1; ponto <= 5; ponto++) {
-      await preencherCampo(tester, campoPorRotulo('Ponto $ponto'), '62');
+      await preencherCampo(tester, campoPorRotulo('Ponto $ponto (dB)'), '62');
     }
     await selecionarConforme(tester);
     await concluirEnsaio(tester, 13);
@@ -567,7 +567,7 @@ void main() {
     // Luminosidade: cinco pontos, todos acima de 500 lux.
     await abrirEnsaio(tester, 'Luminosidade (0/5)');
     for (var ponto = 1; ponto <= 5; ponto++) {
-      await preencherCampo(tester, campoPorRotulo('Ponto $ponto'), '520');
+      await preencherCampo(tester, campoPorRotulo('Ponto $ponto (lux)'), '520');
     }
     await selecionarConforme(tester);
     await concluirEnsaio(tester, 18);

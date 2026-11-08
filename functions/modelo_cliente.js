@@ -741,11 +741,69 @@ function dataDoRegistro(valor) {
   return Number.isNaN(data.getTime()) ? '-' : data.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
 }
 
+// Observações do técnico: cada anexo tem 5 linhas fixas no template ({obs_1}..{obs_5}).
+// Mesmo limite aplicado na tela de execução (lib/limite_observacoes.dart).
+const LINHAS_OBSERVACAO = 5;
+const CARACTERES_POR_LINHA_OBSERVACAO = 100;
+
+const ENSAIO_POR_ANEXO = Object.freeze({
+  avaliacaoFiltragem: "avaliacaoFiltragem",
+  velocidade: "velocidadeFluxo",
+  integridade: "integridadeFiltros",
+  ruido: "nivelRuido",
+  luminosidade: "luminosidade",
+  contagem: "contagemParticulas",
+  visualizacao: "visualizacaoFluxo",
+  paralelismo: "paralelismoFluxo",
+});
+
+// Quebra o texto em até 5 linhas de ~100 caracteres (por palavra); o excedente vai para a última.
+function linhasDeObservacao(texto) {
+  const linhas = [];
+  for (const paragrafo of valorTexto(texto).split(/\r?\n/)) {
+    let atual = "";
+    for (const palavra of paragrafo.split(/\s+/).filter(Boolean)) {
+      if (atual && (atual.length + 1 + palavra.length) > CARACTERES_POR_LINHA_OBSERVACAO) {
+        linhas.push(atual);
+        atual = palavra;
+      } else {
+        atual = atual ? `${atual} ${palavra}` : palavra;
+      }
+    }
+    if (atual) linhas.push(atual);
+  }
+  const excedente = linhas.splice(LINHAS_OBSERVACAO - 1).join(" ");
+  if (excedente) linhas.push(excedente);
+  while (linhas.length < LINHAS_OBSERVACAO) linhas.push("");
+  return linhas;
+}
+
+// Troca cada condição `ens_<anexo>` visível por um objeto com as observações daquele ensaio, para
+// que {obs_N} dentro do bloco do anexo resolva só as observações do próprio ensaio.
+function aplicarObservacoesPorAnexo(dados, resultadosEnsaios) {
+  const resultados = listaNormalizada(resultadosEnsaios);
+  for (const [anexo, ensaioTipo] of Object.entries(ENSAIO_POR_ANEXO)) {
+    const chave = `ens_${anexo}`;
+    if (dados[chave] !== true) continue;
+    const observacoes = [...new Set(resultados
+      .filter((resultado) => resultado && resultado.ensaioTipo === ensaioTipo)
+      .map((resultado) => valorTexto(resultado.observacoes))
+      .filter(Boolean))].join("\n");
+    const linhas = linhasDeObservacao(observacoes);
+    if (!observacoes) linhas[0] = "-";
+    dados[chave] = Object.fromEntries(linhas.map((linha, indice) => [`obs_${indice + 1}`, linha]));
+  }
+  return dados;
+}
+
 module.exports = {
   ANEXOS_MODELO,
   ANEXOS_PESAGEM,
+  LINHAS_OBSERVACAO,
+  aplicarObservacoesPorAnexo,
   condicoesDeEnsaios,
   condicoesDePesagem,
+  linhasDeObservacao,
   instrumentosUtilizados,
   normalizarTagsTemplate,
   placeholdersDeResultados,

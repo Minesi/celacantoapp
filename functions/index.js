@@ -22,6 +22,7 @@ const offlineAuthorization = require("./offline_authorization");
 const { renderizarDocx } = require("./relatorio_docx");
 const { construirDocumento, extrairConclusao } = require("./relatorio_documento");
 const {
+  aplicarObservacoesPorAnexo,
   condicoesDeEnsaios,
   condicoesDePesagem,
   instrumentosUtilizados,
@@ -193,11 +194,7 @@ exports.gerarRelatorioDocx = functions.runWith({ invoker: "public" }).https.onCa
 
   let etapa = "acesso ao Storage";
   try {
-    const projetoParaTemplate = await enriquecerProjetoParaTemplate(
-      acesso.projeto,
-      acesso.empresa,
-      emailSolicitante,
-    );
+    const projetoParaTemplate = await enriquecerProjetoParaTemplate(acesso.projeto, acesso.empresa);
     return await gerarDocx(templateEsperado, projetoParaTemplate, (novaEtapa) => { etapa = novaEtapa; });
   } catch (erro) {
     if (erro instanceof functions.https.HttpsError) throw erro;
@@ -250,7 +247,7 @@ exports.enviarRelatorioEmail = functions
       let buffer;
       let caminho = "";
       if (templateId === "fluxo_laminar" || templateId === "pesagem") {
-        const projetoParaTemplate = await enriquecerProjetoParaTemplate(projeto, acesso.empresa, emailSolicitante);
+        const projetoParaTemplate = await enriquecerProjetoParaTemplate(projeto, acesso.empresa);
         const gerado = await gerarDocx(templateId, projetoParaTemplate, () => {});
         caminho = gerado.caminho;
         [buffer] = await getStorage().bucket().file(caminho).download();
@@ -418,11 +415,10 @@ async function carregarDocumentoRelatorio(projetoId, perfilSolicitante, emailSol
     resumosPorEnsaio,
     usuariosPorEmail,
     conclusao,
-    emailRevisor: emailSolicitante,
   });
 }
 
-async function enriquecerProjetoParaTemplate(projeto, empresa, emailRevisor) {
+async function enriquecerProjetoParaTemplate(projeto, empresa) {
   const sistemaSnapshot = projeto.sistemaId
     ? await getFirestore().collection("sistemas").doc(String(projeto.sistemaId)).get()
     : null;
@@ -431,7 +427,6 @@ async function enriquecerProjetoParaTemplate(projeto, empresa, emailRevisor) {
     ...projeto,
     nomeEmpresa: empresa.nome_fantasia || empresa.nomeFantasia || projeto.cnpjEmpresa,
     sistemaNome: sistema.nome || projeto.sistemaId || "",
-    revisorEmail: emailRevisor,
   };
 }
 
@@ -533,11 +528,11 @@ async function montarDadosMerge(projeto) {
     || "";
   const elaborador = projeto.elaboradorEmail || usuarioDoHistorico("pronto_para_campo");
   const tecnico = projeto.tecnicoEmail || usuarioDoHistorico("em_revisao");
-  const revisor = projeto.revisorEmail || "";
-  const [nomeElaborador, nomeTecnico, nomeRevisor] = await Promise.all([
+  // O supervisor que aprovou no app não entra no documento do cliente (revisão/aprovação
+  // ficam em branco no template para assinatura manual).
+  const [nomeElaborador, nomeTecnico] = await Promise.all([
     nomeDoUsuario(elaborador),
     nomeDoUsuario(tecnico),
-    nomeDoUsuario(revisor),
   ]);
 
   const salas = (projeto.salas || []).map((sala) => mapearSala(sala, projeto.handlingUnits));
@@ -555,8 +550,6 @@ async function montarDadosMerge(projeto) {
     "TAG OU NUMERO DO EQUIPAMENTO": equipamento,
     ELABORADOR: nomeElaborador,
     TECNICO: nomeTecnico,
-    "QUEM REVISA O RELATÓRIO": nomeRevisor,
-    "QUEM REVISOU O RELATÓRIO": nomeRevisor,
     EDITAVEL: "",
     "VAI DEPENDER DE QUANTO TECNICOS EXECUTARAM O SERVIÇO": "",
     "VAI PUXAR DOS EQUIP DE CIMA": "",
@@ -587,8 +580,8 @@ async function montarDadosMerge(projeto) {
     instrumentosUtilizados: instrumentos,
     nomeElaborador,
     nomeTecnico,
-    nomeRevisor,
   });
+  aplicarObservacoesPorAnexo(dados, resultadosEnsaios);
 
   return dados;
 }
@@ -1000,10 +993,7 @@ function aplicarPlaceholdersDeEnsaios(dados, projeto, contexto) {
   dados["DATA ELABORACAO"] = dataDaTransicao(historico, "pronto_para_campo", dataCriacao);
   dados["DATA ELABORADOR"] = dados["DATA ELABORACAO"];
   dados["VALIDADE DO TESTE"] = validadeDoTeste(ultimoTeste, projeto.validadeTestesMeses);
-  dados["DATA SUPERVISAO"] = dataDaTransicao(historico, "em_revisao", dataCriacao);
   dados["NOME DO TECNICO"] = contexto.nomeTecnico || projeto.tecnicoEmail || "";
-  dados["SUPERVISOR"] = contexto.nomeRevisor || projeto.revisorEmail || "";
-  dados["NOME SUPERVISOR"] = dados["SUPERVISOR"];
   dados["ASSINATURA ELABORADOR"] = contexto.nomeElaborador || "";
   dados["NOME DA MAQUINA"] = linhasUnicas(maquinas.map((maquina) => maquina.nome));
   dados["NUMERO DA MAQUINA"] = linhasUnicas(maquinas.map((maquina) => maquina.numero));
@@ -1027,7 +1017,6 @@ function aplicarPlaceholdersDeEnsaios(dados, projeto, contexto) {
   dados["FREQUENCIA MAQUINA"] = dadosResultado.frequencia || "";
   dados["VAZAO"] = dadosResultado.vazao || dadosResultado.vazaoCriterio || "";
   dados["AREA SALA"] = linhasUnicas(salasPrincipais.map((sala) => sala.area));
-  dados["OBS TECNICO"] = linhasUnicas(resultadosPrincipais.map((resultado) => resultado.observacoes));
   dados["GRAU1"] = graus === "-" ? graus : `${graus} (Repouso)`;
   dados["GRAU2"] = graus === "-" ? graus : `${graus} (Operação)`;
   dados["EDITAVEL"] = estadosContagem === "-" ? "" : estadosContagem;

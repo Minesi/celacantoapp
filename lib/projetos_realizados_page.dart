@@ -195,8 +195,9 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
     );
   }
 
-  // Elaborador e técnico vêm do histórico; revisor/aprovador é o supervisor que está emitindo.
-  Future<List<AssinaturaRelatorio>> _montarAssinaturas(ProjetoModel projeto, Map<String, dynamic> projetoBruto, DateTime emissao) async {
+  // Elaborador e técnico vêm do histórico; revisão/aprovação ficam em branco para assinatura
+  // do cliente — a trilha interna do supervisor não vai para o documento entregue.
+  Future<List<AssinaturaRelatorio>> _montarAssinaturas(ProjetoModel projeto, Map<String, dynamic> projetoBruto) async {
     final elaboracao = projeto.history.where((h) => h.campo == 'status' && h.valorNovo == 'pronto_para_campo').firstOrNull;
     final execucao = projeto.history.where((h) => h.valorNovo.startsWith('em_revisao')).lastOrNull;
     return [
@@ -206,8 +207,8 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
         elaboracao?.dataHora ?? DateTime.tryParse(projetoBruto['dataCriacao']?.toString() ?? ''),
       ),
       await _assinatura('Executado por', execucao?.usuario ?? '', execucao?.dataHora),
-      await _assinatura('Revisado por', widget.emailLogado, emissao),
-      await _assinatura('Aprovado por', widget.emailLogado, emissao),
+      const AssinaturaRelatorio(papel: 'Revisado por', nome: '', funcao: ''),
+      const AssinaturaRelatorio(papel: 'Aprovado por', nome: '', funcao: ''),
     ];
   }
 
@@ -240,7 +241,7 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
       dataEmissao: emissao,
       pontosPorChave: pontosAgrupados,
       resumosPorEnsaio: catalogo.map((k, v) => MapEntry(k, v.resumo)),
-      assinaturas: await _montarAssinaturas(projeto, projetoBruto, emissao),
+      assinaturas: await _montarAssinaturas(projeto, projetoBruto),
       conclusao: conclusao,
       paralelismo: projeto.paralelismo,
     )).construir();

@@ -5,8 +5,10 @@ const assert = require("node:assert/strict");
 const PizZip = require("pizzip");
 const Docxtemplater = require("docxtemplater");
 const {
+  aplicarObservacoesPorAnexo,
   condicoesDeEnsaios,
   condicoesDePesagem,
+  linhasDeObservacao,
   instrumentosUtilizados,
   normalizarTagsTemplate,
   placeholdersDeResultados,
@@ -534,3 +536,46 @@ test("paralelismo da Pesagem lista cada ponto com L, X e ângulo", () => {
   });
   assert.deepEqual(dados.paralelismoPontos, [{ numero: "1", L: "900", X: "225", angulo: "14,04", criterio: "\u2264 14 \u00ba" }]);
 });
+
+function renderizarComObservacoes(template, condicoes, resultadosEnsaios) {
+  const zip = new PizZip(fs.readFileSync(path.join(__dirname, "templates", template)));
+  normalizarTagsTemplate(zip);
+  const doc = new Docxtemplater(zip, { paragraphLoop: true, linebreaks: true, nullGetter: () => "" });
+  doc.render(aplicarObservacoesPorAnexo({ "NOME DO CLIENTE": "CLIENTE", ...condicoes }, resultadosEnsaios));
+  return doc.getZip().file("word/document.xml").asText().replace(/<[^>]+>/g, "");
+}
+
+test("observações limitam a cinco linhas e quebram por palavra", () => {
+  const linhas = linhasDeObservacao(["a", "b", "c", "d", "e", "f", "g"].join("\n"));
+  assert.equal(linhas.length, 5);
+  assert.equal(linhas[4], "e f g");
+  const longa = linhasDeObservacao("palavra ".repeat(40));
+  assert.equal(longa.every((linha) => linha.length <= 100), true);
+  assert.deepEqual(linhasDeObservacao(""), ["", "", "", "", ""]);
+});
+
+for (const [template, condicoes] of [
+  ["fluxo_laminar.docx", condicoesDeEnsaios],
+  ["pesagem.docx", condicoesDePesagem],
+]) {
+  test(`${template} mostra em cada anexo só as observações do próprio ensaio`, () => {
+    const texto = renderizarComObservacoes(
+      template,
+      condicoes({ ensaiosSelecionados: ["nivelRuido", "luminosidade"] }),
+      [
+        { ensaioTipo: "nivelRuido", observacoes: "OBS-RUIDO-UNICA" },
+        { ensaioTipo: "luminosidade", observacoes: "OBS-LUM-UNICA" },
+      ],
+    );
+    assert.equal(texto.split("OBS-RUIDO-UNICA").length - 1, 1);
+    assert.equal(texto.split("OBS-LUM-UNICA").length - 1, 1);
+    assert.doesNotMatch(texto, /SE HOUVER OBSERVA/);
+    assert.doesNotMatch(texto, /Luminosidade \(dB\)/);
+  });
+
+  test(`${template} deixa revisão em branco sem nome do supervisor`, () => {
+    const texto = renderizarComObservacoes(template, condicoes({ ensaiosSelecionados: [] }), []);
+    assert.match(texto, /Revisado por:/);
+    assert.doesNotMatch(texto, /SUPERVISOR|QUEM REVISOU/);
+  });
+}

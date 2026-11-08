@@ -529,17 +529,17 @@ function assinatura(papel, email, data, usuariosPorEmail) {
   };
 }
 
-function montarAssinaturas(projeto, usuariosPorEmail, dataEmissao, emailRevisor) {
+// Revisão/aprovação ficam em branco para assinatura do cliente: a trilha interna do supervisor
+// permanece só no app.
+function montarAssinaturas(projeto, usuariosPorEmail) {
   const elaboracao = primeiraEntrada(projeto, (entrada) => entrada.campo === "status" && valorNovoDaEntrada(entrada) === "pronto_para_campo");
   const execucao = ultimaEntrada(projeto, (entrada) => valorNovoDaEntrada(entrada).startsWith("em_revisao"));
-  const aprovacao = extrairAprovacao(projeto);
-  const revisor = texto(aprovacao && aprovacao.usuario).trim() || texto(emailRevisor).trim();
-  const dataRevisao = aprovacao && aprovacao.dataHora ? aprovacao.dataHora : dataEmissao;
+  const emBranco = (papel) => ({ papel, nome: "", funcao: "", data: null });
   return [
     assinatura("Elaborado por", elaboracao && elaboracao.usuario || projeto.operadorResponsavel, elaboracao && elaboracao.dataHora || projeto.dataCriacao, usuariosPorEmail),
     assinatura("Executado por", execucao && execucao.usuario, execucao && execucao.dataHora, usuariosPorEmail),
-    assinatura("Revisado por", revisor, dataRevisao, usuariosPorEmail),
-    assinatura("Aprovado por", revisor, dataRevisao, usuariosPorEmail),
+    emBranco("Revisado por"),
+    emBranco("Aprovado por"),
   ];
 }
 
@@ -566,7 +566,6 @@ function construirDocumento({
   resumosPorEnsaio = {},
   usuariosPorEmail = {},
   conclusao = null,
-  emailRevisor = "",
 }) {
   const documentoProjeto = projeto || {};
   const salas = Array.isArray(documentoProjeto.salas) ? documentoProjeto.salas : [];
@@ -794,14 +793,16 @@ function construirDocumento({
 
   secaoTitulo(TEXTOS.secoes.registroAssinaturas);
   blocos.push(paragrafo(TEXTOS.assinaturasIntroducao));
-  blocos.push(tabela(["Papel", "Nome", "Função", "Empresa", "Data", "Assinatura"], montarAssinaturas(documentoProjeto, usuariosPorEmail, dataEmissao, emailRevisor).map((assinaturaAtual) => [
-    assinaturaAtual.papel,
-    ou(assinaturaAtual.nome),
-    ou(assinaturaAtual.funcao),
-    TEXTOS.empresaExecutora,
-    formatarData(assinaturaAtual.data),
-    "",
-  ])));
+  blocos.push(tabela(["Papel", "Nome", "Função", "Empresa", "Data", "Assinatura"], montarAssinaturas(documentoProjeto, usuariosPorEmail).map((assinaturaAtual) => assinaturaAtual.nome
+    ? [
+      assinaturaAtual.papel,
+      assinaturaAtual.nome,
+      ou(assinaturaAtual.funcao),
+      TEXTOS.empresaExecutora,
+      formatarData(assinaturaAtual.data),
+      "",
+    ]
+    : [assinaturaAtual.papel, "", "", "", "", ""])));
 
   secaoTitulo(TEXTOS.secoes.conclusaoQualificacao);
   const marcar = (sim) => sim === null || sim === undefined ? "( ) Sim  ( ) Não" : sim ? "(X) Sim  ( ) Não" : "( ) Sim  (X) Não";

@@ -1265,7 +1265,7 @@ class _EditorFiltrosState extends State<_EditorFiltros> {
                   child: TextField(
                     controller: linha.marca,
                     decoration: InputDecoration(
-                      labelText: 'Marca',
+                      labelText: 'Marca (opcional)',
                       isDense: true,
                       suffixIcon: PopupMenuButton<String>(
                         icon: const Icon(Icons.arrow_drop_down),

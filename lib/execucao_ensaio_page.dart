@@ -12,6 +12,7 @@ import 'evidencia_foto_page.dart';
 import 'history_entry_model.dart';
 import 'instrumento_model.dart';
 import 'integridade_pesagem_form.dart';
+import 'limite_observacoes.dart';
 import 'regras_pesagem.dart';
 import 'resultado_ensaio_model.dart';
 import 'sala_model.dart';
@@ -98,7 +99,6 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
   late TextEditingController _frequenciaController;
   late TextEditingController _concentracaoController;
   late TextEditingController _vazaoCriterioController;
-  late TextEditingController _lxController;
   bool? _conforme;
   String _estadoContagem = 'repouso';
   String? _fotoEvidenciaUrl;
@@ -158,7 +158,6 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
     _frequenciaController = TextEditingController();
     _concentracaoController = TextEditingController();
     _vazaoCriterioController = TextEditingController();
-    _lxController = TextEditingController();
     _carregarPontosExistentes();
     _carregarResultadoExistente();
   }
@@ -194,7 +193,6 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
       _frequenciaController.text = dados['frequencia']?.toString() ?? '';
       _concentracaoController.text = dados['concentracao']?.toString() ?? '';
       _vazaoCriterioController.text = dados['vazaoCriterio']?.toString() ?? '';
-      _lxController.text = dados['lx']?.toString() ?? '';
       _tempoDissipacaoController.text = dados['tempoDissipacao']?.toString() ?? '';
       if (dados['integridade'] is Map) _integridade = Map<String, dynamic>.from(dados['integridade'] as Map);
       if (dados['verificacoesVisualizacao'] is List) {
@@ -245,7 +243,6 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
     _frequenciaController.dispose();
     _concentracaoController.dispose();
     _vazaoCriterioController.dispose();
-    _lxController.dispose();
     super.dispose();
   }
 
@@ -502,7 +499,6 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
       'frequencia': _frequenciaController.text.trim(),
       'concentracao': _concentracaoController.text.trim(),
       'vazaoCriterio': _vazaoCriterioController.text.trim(),
-      'lx': _lxController.text.trim(),
       'estado': _estadoContagem,
     };
     final valores = _controllersPrincipais
@@ -785,11 +781,6 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
                 controller: _vazaoCriterioController,
                 decoration: const InputDecoration(labelText: 'Vazão / critério'),
               ),
-            if (widget.ensaio.tipo == TipoEnsaio.luminosidade)
-              TextField(
-                controller: _lxController,
-                decoration: const InputDecoration(labelText: 'L/X'),
-              ),
             if ((widget.sala.configEnsaios[widget.ensaio.tipo.name]?['criterio']?.toString() ?? '').isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -806,8 +797,12 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
             TextField(
               controller: _observacoesController,
               minLines: 2,
-              maxLines: 4,
-              decoration: const InputDecoration(labelText: 'Observações'),
+              maxLines: LimiteObservacoes.linhas,
+              inputFormatters: LimiteObservacoes.formatadores,
+              decoration: const InputDecoration(
+                labelText: 'Observações',
+                helperText: 'Máximo de ${LimiteObservacoes.linhas} linhas no relatório.',
+              ),
             ),
             const SizedBox(height: 20),
             Text(_ehContagemParticulas ? 'Leituras (0,5 µm / 5 µm)' : 'Resultados',
@@ -856,9 +851,12 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
                   onChanged: (_) => _origemLeituras[_chaveLeitura(_estadoContagem, false, i)] = 'manual',
                   decoration: InputDecoration(
                     suffixIcon: _usaLeituraPorCamera ? _botaoCamera(i) : null,
-                    labelText: widget.ensaio.tipo == TipoEnsaio.paralelismoFluxo
-                        ? '${_rotuloDoIndice(i)} (°)'
-                        : _rotuloDoIndice(i),
+                    labelText: switch (widget.ensaio.tipo) {
+                      TipoEnsaio.paralelismoFluxo => '${_rotuloDoIndice(i)} (°)',
+                      TipoEnsaio.luminosidade => '${_rotuloDoIndice(i)} (lux)',
+                      TipoEnsaio.nivelRuido => '${_rotuloDoIndice(i)} (dB)',
+                      _ => _rotuloDoIndice(i),
+                    },
                     helperText: _permiteValorNegativo
                         ? 'Use valor negativo se o fluxo estiver invertido'
                         : _resultadoTextual

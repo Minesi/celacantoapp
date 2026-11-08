@@ -458,14 +458,17 @@ class RelatorioDocumentoBuilder {
       ..add(BlocoTabela(
         const ['Papel', 'Nome', 'Função', 'Empresa', 'Data', 'Assinatura'],
         dados.assinaturas
-            .map((a) => [
-                  a.papel,
-                  _ou(a.nome),
-                  _ou(a.funcao),
-                  TextosModeloRelatorio.empresaExecutora,
-                  formatarData(a.data),
-                  '',
-                ])
+            // Sem nome = linha em branco para assinatura do cliente (revisão/aprovação).
+            .map((a) => a.nome.isEmpty
+                ? [a.papel, '', '', '', '', '']
+                : [
+                    a.papel,
+                    a.nome,
+                    _ou(a.funcao),
+                    TextosModeloRelatorio.empresaExecutora,
+                    formatarData(a.data),
+                    '',
+                  ])
             .toList(),
       ));
   }
