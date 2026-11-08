@@ -796,11 +796,28 @@ function aplicarObservacoesPorAnexo(dados, resultadosEnsaios) {
   return dados;
 }
 
+// Código sequencial impresso no cabeçalho dos templates ({CODIGO SEQUENCIAL}):
+// CNPJ (só dígitos) + data e hora de criação do projeto no horário de Brasília, ex.: 12345678000199-20261108-1430.
+// O instante vem do ID interno (PRJ-<milissegundos>), que é gerado no momento da criação.
+function codigoSequencial(projeto = {}) {
+  const cnpj = valorTexto(projeto.cnpjEmpresa).replace(/\D/g, "");
+  const doId = /^PRJ-(\d+)$/.exec(valorTexto(projeto.id));
+  const instante = doId ? Number(doId[1]) : Date.parse(valorTexto(projeto.dataCriacao));
+  if (!cnpj || !Number.isFinite(instante)) return valorTexto(projeto.id);
+  const partes = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date(instante)).map((parte) => [parte.type, parte.value]));
+  return `${cnpj}-${partes.year}${partes.month}${partes.day}-${partes.hour}${partes.minute}`;
+}
+
 module.exports = {
   ANEXOS_MODELO,
   ANEXOS_PESAGEM,
   LINHAS_OBSERVACAO,
   aplicarObservacoesPorAnexo,
+  codigoSequencial,
   condicoesDeEnsaios,
   condicoesDePesagem,
   linhasDeObservacao,

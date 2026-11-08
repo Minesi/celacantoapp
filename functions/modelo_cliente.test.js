@@ -6,6 +6,7 @@ const PizZip = require("pizzip");
 const Docxtemplater = require("docxtemplater");
 const {
   aplicarObservacoesPorAnexo,
+  codigoSequencial,
   condicoesDeEnsaios,
   condicoesDePesagem,
   linhasDeObservacao,
@@ -579,3 +580,14 @@ for (const [template, condicoes] of [
     assert.doesNotMatch(texto, /SUPERVISOR|QUEM REVISOU/);
   });
 }
+
+test("código sequencial usa CNPJ + data e hora de criação no horário de Brasília", () => {
+  // 2026-11-08T17:30:00Z = 14:30 em Brasília
+  const id = `PRJ-${Date.UTC(2026, 10, 8, 17, 30, 12)}`;
+  assert.equal(codigoSequencial({ id, cnpjEmpresa: "12.345.678/0001-99" }), "12345678000199-20261108-1430");
+  assert.equal(
+    codigoSequencial({ id: "outro", cnpjEmpresa: "12345678000199", dataCriacao: "2026-01-02T03:04:00Z" }),
+    "12345678000199-20260102-0004",
+  );
+  assert.equal(codigoSequencial({ id: "PRJ-1" }), "PRJ-1");
+});

@@ -23,6 +23,7 @@ const { renderizarDocx } = require("./relatorio_docx");
 const { construirDocumento, extrairConclusao } = require("./relatorio_documento");
 const {
   aplicarObservacoesPorAnexo,
+  codigoSequencial,
   condicoesDeEnsaios,
   condicoesDePesagem,
   instrumentosUtilizados,
@@ -539,7 +540,7 @@ async function montarDadosMerge(projeto) {
   const handlingUnits = (projeto.handlingUnits || []).map((handlingUnit) => mapearHandlingUnit(handlingUnit, projeto.salas));
   const dados = {
     PROJETO: projeto.tipoProjeto || "",
-    "CODIGO SEQUENCIAL": projeto.id || "",
+    "CODIGO SEQUENCIAL": codigoSequencial(projeto),
     EMPRESA: projeto.nomeEmpresa || "",
     CNPJ: projeto.cnpjEmpresa || "",
     SISTEMA: projeto.sistemaNome || "",

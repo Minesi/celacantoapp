@@ -25,6 +25,7 @@ import 'sistema_service.dart';
 import 'teste_catalogo_model.dart';
 import 'teste_catalogo_service.dart';
 import 'validadores.dart';
+import 'limite_observacoes.dart';
 
 class ElaboracaoRelatorioPage extends StatefulWidget {
   final String emailLogado;
@@ -1113,10 +1114,11 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                           child: TextField(
                             controller: resumoController,
                             minLines: 2,
-                            maxLines: 5,
+                            maxLines: LimiteObservacoes.linhas,
+                            inputFormatters: LimiteObservacoes.formatadores,
                             decoration: const InputDecoration(
                               labelText: 'Resumo do teste',
-                              helperText: 'Compartilhado com a equipe; salvo ao concluir a elaboração.',
+                              helperText: 'Máximo de ${LimiteObservacoes.linhas} linhas; salvo ao concluir a elaboração.',
                             ),
                           ),
                         ),
