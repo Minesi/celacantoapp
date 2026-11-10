@@ -31,6 +31,7 @@ class SalaModel {
   SalaModel copyWith({
     String? nome,
     List<String>? handlingUnitIdsAdicionais,
+    List<FiltroModel>? filtros,
     Map<String, Map<String, dynamic>>? configEnsaios,
   }) =>
       SalaModel(
@@ -41,7 +42,7 @@ class SalaModel {
         grau: grau,
         handlingUnitId: handlingUnitId,
         handlingUnitIdsAdicionais: handlingUnitIdsAdicionais ?? this.handlingUnitIdsAdicionais,
-        filtros: filtros,
+        filtros: filtros ?? this.filtros,
         configEnsaios: configEnsaios ?? this.configEnsaios,
       );
 

@@ -404,11 +404,12 @@ void main() {
       }
     }
 
-    // Um ponto em cada ensaio (a visualização não pede quantidade).
-    await preencherTodos(campoFormulario('Pontos'), 7, '1');
-    // Avaliação, velocidade e integridade: um único filtro por ensaio.
-    await preencherTodos(campoFormulario('Filtro'), 3, 'HEPA H14');
-    await preencherTodos(campoFormulario('Dimensões do filtro (mm)'), 3, '1250 x 730');
+    // Um ponto em cada ensaio: ruído, luminosidade, paralelismo e contagem ("Pontos") e a velocidade
+    // ("Pontos/filtro"); avaliação e integridade têm um ponto por filtro do equipamento.
+    await preencherTodos(campoFormulario('Pontos'), 4, '1');
+    await preencherTodos(campoFormulario('Pontos/filtro'), 1, '1');
+    await tocar(tester, find.text('Adicionar filtro'));
+    await preencherTodos(campoFormulario('Dimensões (mm)'), 1, '1250 x 730');
     // Estados: ruído só em operação; contagem em repouso e operação, Grau B nos dois.
     await escolherNoDropdown(tester, dropdownComRotulo('Estado').at(0), 'Operação');
     await escolherNoDropdown(tester, dropdownComRotulo('Estado').at(1), 'Repouso e Operação');
@@ -417,7 +418,7 @@ void main() {
     await capturar(
       tester,
       'elaboracao_oito_ensaios',
-      'Elaboração do equipamento com os oito ensaios e o filtro HEPA H14',
+      'Elaboração do equipamento com os oito ensaios e o filtro H14',
     );
 
     await tocar(tester, find.text('Concluir Elaboração'));
@@ -455,13 +456,16 @@ void main() {
       salas.single['configEnsaios'] as Map,
     );
     expect(configEnsaios['velocidadeFluxo']['pontos'].toString(), '1');
-    expect(configEnsaios['velocidadeFluxo']['nomeFiltro'], 'HEPA H14');
+    expect(configEnsaios['equipamento']['tipoFluxo'], 'vertical');
+    final filtros = List<Map>.from(salas.single['filtros'] as List);
+    expect(filtros.single['tipo'], 'h14');
+    expect(filtros.single['dimensoes'], '1250 x 730');
     expect(configEnsaios['nivelRuido']['estado'], 'operacao');
     expect(configEnsaios['contagemParticulas']['estado'], 'ambos');
     expect(configEnsaios['contagemParticulas']['classe_repouso'], 'Grau B');
     expect(configEnsaios['contagemParticulas']['criterioMax_operacao'].toString(), '352000');
     anotar(
-      'Projeto $projetoId pronto para campo: equipamento único, oito ensaios e filtro HEPA H14',
+      'Projeto $projetoId pronto para campo: equipamento único, oito ensaios e filtro H14',
     );
 
     await tocar(tester, find.text('Utilização do Relatório'));
@@ -502,9 +506,9 @@ void main() {
     anotar('Sete tipos de instrumento vinculados para os oito ensaios');
 
     const dadosEnsaios = [
-      ('Avaliação do Sistema de Filtragem', '0.45', 'Ponto 1'),
-      ('Velocidade e Uniformidade do Fluxo de Ar', '0.46', 'Ponto 1'),
-      ('Integridade de Filtros', '0.006', 'Ponto 1'),
+      ('Avaliação do Sistema de Filtragem', '0.45', 'Filtro 1 (H14)'),
+      ('Velocidade e Uniformidade do Fluxo de Ar', '0.46', 'F1 (H14) — Ponto 1'),
+      ('Integridade de Filtros', '0.006', 'Filtro 1 (H14)'),
       ('Nível de Ruído', '60', 'Ponto 1'),
       ('Luminosidade', '500', 'Ponto 1'),
     ];
@@ -781,7 +785,7 @@ void main() {
       nomeEmpresaNuvem,
       areaTeste,
       nomeSistemaTeste,
-      'HEPA H14',
+      'Absoluto H14',
       '1250 x 730',
       tags['Manômetro']!,
       tags['Contador de Partículas']!,

@@ -21,6 +21,59 @@ class VazaoFiltro {
   Map<String, dynamic> paraMapa() => {'mediaMs': mediaMs, 'areaM2': areaM2, 'vazaoM3h': vazaoM3h};
 }
 
+/// Critério da velocidade escolhido na elaboração (média mín./máx. em m/s e DPR máximo em %).
+/// Campo ausente usa o padrão (0,36 a 0,54 m/s, DPR ≤ 15%); campo apagado fica sem limite.
+/// Espelho de `criterioDeVelocidade` em functions/modelo_cliente.js.
+class CriterioVelocidade {
+  static const String chaveMinimo = 'velocidadeMin';
+  static const String chaveMaximo = 'velocidadeMax';
+  static const String chaveDesvio = 'desvioMax';
+  static const Map<String, String> padroes = {chaveMinimo: '0,36', chaveMaximo: '0,54', chaveDesvio: '15'};
+
+  final double? minimoMs;
+  final double? maximoMs;
+  final double? desvioMaxPct;
+
+  const CriterioVelocidade({
+    this.minimoMs = RegrasPesagem.velocidadeMinMs,
+    this.maximoMs = RegrasPesagem.velocidadeMaxMs,
+    this.desvioMaxPct = RegrasPesagem.desvioRelativoMaxPct,
+  });
+
+  factory CriterioVelocidade.daConfiguracao(Map<String, dynamic>? configuracao) {
+    double? valor(String chave) {
+      final bruto = configuracao?[chave];
+      return RegrasPesagem.numero((bruto ?? padroes[chave]).toString());
+    }
+
+    return CriterioVelocidade(
+      minimoMs: valor(chaveMinimo),
+      maximoMs: valor(chaveMaximo),
+      desvioMaxPct: valor(chaveDesvio),
+    );
+  }
+
+  static String _texto(double valor) =>
+      valor == valor.roundToDouble() ? valor.toInt().toString() : valor.toString().replaceAll('.', ',');
+
+  /// Ex.: "média 0,36 a 0,54 m/s; DPR ≤ 15%".
+  String get descricao {
+    final media = minimoMs != null && maximoMs != null
+        ? '${_texto(minimoMs!)} a ${_texto(maximoMs!)}'
+        : minimoMs != null
+            ? '> ${_texto(minimoMs!)}'
+            : maximoMs != null
+                ? '≤ ${_texto(maximoMs!)}'
+                : '-';
+    return 'média $media m/s${desvioMaxPct == null ? '' : '; DPR ≤ ${_texto(desvioMaxPct!)}%'}';
+  }
+
+  bool atende(double media, double? desvioPct) =>
+      (minimoMs == null || (maximoMs == null ? media > minimoMs! : media >= minimoMs!)) &&
+      (maximoMs == null || media <= maximoMs!) &&
+      (desvioMaxPct == null || (desvioPct != null && desvioPct <= desvioMaxPct!));
+}
+
 class RegrasPesagem {
   const RegrasPesagem._();
 
@@ -44,16 +97,17 @@ class RegrasPesagem {
   }
 
   /// Critério sobre a média e o desvio relativo; null enquanto faltar algum ponto.
-  static bool? velocidadeConforme(List<double?> velocidades) {
+  static bool? velocidadeConforme(List<double?> velocidades, {CriterioVelocidade criterio = const CriterioVelocidade()}) {
     if (velocidades.isEmpty || velocidades.contains(null)) return null;
     final valores = velocidades.cast<double>();
     final media = valores.reduce((a, b) => a + b) / valores.length;
-    final desvio = desvioPadraoRelativoPct(valores);
-    return media >= velocidadeMinMs &&
-        media <= velocidadeMaxMs &&
-        desvio != null &&
-        desvio <= desvioRelativoMaxPct;
+    return criterio.atende(media, desvioPadraoRelativoPct(valores));
   }
+
+  /// Cada filtro (grupo de pontos) precisa atender o critério sozinho.
+  static bool? velocidadeConformePorFiltro(List<List<double?>> grupos,
+          {CriterioVelocidade criterio = const CriterioVelocidade()}) =>
+      todosConformes([for (final grupo in grupos) velocidadeConforme(grupo, criterio: criterio)]);
 
   static List<VazaoFiltro> vazaoPorFiltro(List<MedicaoVelocidadeFiltro> medicoes) => [
         for (final medicao in medicoes) _vazao(medicao),

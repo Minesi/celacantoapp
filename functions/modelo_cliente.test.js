@@ -452,12 +452,13 @@ test("avaliação da Pesagem gera uma linha por unidade de filtro com perda e re
     ],
     salas: [{ filtros: [{ tipo: "H14", quantidade: 2, modelo: "M-1", dimensoes: "1250 x 730" }] }],
   });
-  assert.deepEqual(dados.avaliacaoFiltros.map((linha) => [linha.filtro, linha.ponto, linha.perda, linha.resultado]), [
-    ["H14", "1", "120", "Conforme"],
-    ["H14", "2", "600", "N\u00e3o conforme"],
+  assert.deepEqual(dados.avaliacaoFiltros.map((linha) => [linha.filtro, linha.modelo, linha.ponto, linha.perda, linha.resultado]), [
+    ["Absoluto", "H14", "1", "120", "Conforme"],
+    ["Absoluto", "H14", "2", "600", "N\u00e3o conforme"],
   ]);
-  // Filtro, dimensões e critério numa única célula mesclada.
-  assert.deepEqual(dados.avaliacaoFiltros.map((linha) => linha.m_filtro), ["[[mescla:inicio]]H14", "[[mescla:continua]]"]);
+  // Especificação, modelo, dimensões e critério numa única célula mesclada.
+  assert.deepEqual(dados.avaliacaoFiltros.map((linha) => linha.m_filtro), ["[[mescla:inicio]]Absoluto", "[[mescla:continua]]"]);
+  assert.deepEqual(dados.avaliacaoFiltros.map((linha) => linha.m_modelo), ["[[mescla:inicio]]H14", "[[mescla:continua]]"]);
 });
 
 test("equipamento sem filtros cadastrados usa o filtro único informado em cada ensaio", () => {
@@ -495,8 +496,8 @@ test("integridade da Pesagem lista cada filtro com sala e resultado", () => {
     salas: [{ nome: "Sala 210", filtros: [{ tipo: "H14", quantidade: 1, dimensoes: "1250 x 730" }] }],
   });
   assert.deepEqual(dados.integridadeFiltros, [{
-    filtro: "H14", sala: "Sala 210", numero: "1", ponto: "1", dimensoes: "1250 x 730", concentracaoGerada: "-", criterio: "< 0,01%",
-    valor: "0,005", resultado: "Conforme", m_filtro: "H14", m_dimensoes: "1250 x 730", m_criterio: "< 0,01%",
+    filtro: "Absoluto H14", sala: "Sala 210", numero: "1", ponto: "1", dimensoes: "1250 x 730", concentracaoGerada: "-", criterio: "< 0,01%",
+    valor: "0,005", resultado: "Conforme", m_filtro: "Absoluto H14", m_dimensoes: "1250 x 730", m_criterio: "< 0,01%",
   }]);
 });
 
@@ -511,7 +512,7 @@ test("velocidade da Pesagem calcula média, área e vazão por filtro", () => {
     salas: [{ nome: "Sala 210", filtros: [{ tipo: "H14", quantidade: 2, dimensoes: "1250 x 730" }] }],
   });
   assert.deepEqual(dados.velocidadeFiltros[0], {
-    filtro: "H14",
+    filtro: "Absoluto H14 (1250 x 730)",
     pontos: [
       { ponto: "1", valor: "0,46" },
       { ponto: "2", valor: "0,46" },
@@ -528,7 +529,8 @@ test("velocidade da Pesagem calcula média, área e vazão por filtro", () => {
   assert.equal(dados.velocidadeFiltros.length, 2);
   // Dois filtros: cada um mescla nome, média e resultado nos seus dois pontos.
   assert.deepEqual(dados.velocidadePontos.map((linha) => linha.m_filtro), [
-    "[[mescla:inicio]]H14", "[[mescla:continua]]", "[[mescla:inicio]]H14", "[[mescla:continua]]",
+    "[[mescla:inicio]]Absoluto H14 (1250 x 730)", "[[mescla:continua]]",
+    "[[mescla:inicio]]Absoluto H14 (1250 x 730)", "[[mescla:continua]]",
   ]);
 });
 
@@ -852,4 +854,100 @@ test("modelo do HVAC lista vazão por difusor, pares de pressão, temperatura e 
   }
   assert.equal(/JARRELL|Rene Mattiolli|Willian/.test(texto), false);
   assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
+});
+
+// Equipamento com os filtros cadastrados na elaboração (ex.: FUV 03 com dois filtros de tamanhos diferentes).
+const FLUXO_COM_FILTROS = (tipoFluxo, velocidade = {}) => ({
+  id: "S1",
+  nome: "FUV 03",
+  filtros: [
+    { tipo: "H14", quantidade: 1, dimensoes: "1220 x 610 x 78" },
+    { tipo: "H14", quantidade: 1, dimensoes: "610 x 305 x 78" },
+  ],
+  configEnsaios: {
+    equipamento: { tipoFluxo },
+    velocidadeFluxo: { pontos: "3", ...velocidade },
+    contagemParticulas: { pontos: "1", estado: "repouso", classe_repouso: "Grau A" },
+  },
+});
+
+function pontosComDoisFiltros(velocidadeFiltro2 = "0.43") {
+  return [
+    ...serieDePontos("avaliacaoFiltragem", 2, "248"),
+    ...serieDePontos("velocidadeFluxo", 3, "0.42"),
+    ...serieDePontos("velocidadeFluxo", 3, velocidadeFiltro2).map((ponto, i) => ({ ...ponto, numeroPonto: i + 4 })),
+    ...serieDePontos("integridadeFiltros", 2, "0.004"),
+    ...serieDePontos("contagemParticulas", 1, "51", { estado: "repouso", valor5um: "3" }),
+    { ensaioTipo: "inducaoContaminacao", numeroPonto: 1, valor05um: "0.005", valor5um: "14", salaId: "S1" },
+  ];
+}
+
+const ENSAIOS_FUV = [...TODOS_OS_ENSAIOS, "inducaoContaminacao"];
+
+test("Fluxo Laminar vertical com dois filtros, indução e tabela de revisão", () => {
+  const dados = placeholdersDeResultados({ pontosLeitura: pontosComDoisFiltros(), salas: [FLUXO_COM_FILTROS("vertical")] });
+  assert.deepEqual(dados.velocidadeFiltros.map((filtro) => [filtro.filtro, filtro.pontos.length, filtro.vazao]), [
+    ["Absoluto H14 (1220 x 610 x 78)", 3, "1.125,2"],
+    ["Absoluto H14 (610 x 305 x 78)", 3, "288"],
+  ]);
+  assert.deepEqual(dados.avaliacaoFiltros.map((linha) => [linha.filtro, linha.modelo, linha.dimensoes, linha.ponto]), [
+    ["Absoluto", "H14", "1220 x 610 x 78", "1"],
+    ["Absoluto", "H14", "610 x 305 x 78", "1"],
+  ]);
+  const { texto } = renderizarModeloCompleto("fluxo_laminar.docx", {
+    ...dados,
+    ...condicoesDoModelo("fluxo_laminar", { ensaiosSelecionados: ENSAIOS_FUV }),
+    revisoes: [{ versao: "000", natureza: "Qualificação periódica", data: "28/08/2026" }],
+  });
+  assert.match(texto, /ANEXO 9 – INDUÇÃO DE CONTAMINAÇÃO/);
+  assert.match(texto, /Anexo 10 – Verificação da Calibração/);
+  assert.match(texto, /14 μg\/l/);
+  assert.match(texto, /0,005%/);
+  assert.match(texto, /Indução de Contaminação/);
+  assert.match(texto, /000Qualificação periódica28\/08\/2026/);
+  assert.match(texto, /EspecificaçõesModelo/);
+  assert.match(texto, /é de 0,36 a 0,54 m\/s/);
+  assert.match(texto, /menor ou igual a 15%/);
+  assert.match(texto, /predominantemente vertical/);
+  assert.match(texto, /Fluxo Laminar Unidirecional Vertical/);
+  assert.match(texto, /2 - Não houve escape de ar/);
+  assert.doesNotMatch(texto, /Dinâmica do fluxo de ar/);
+  assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
+});
+
+test("Fluxo Laminar horizontal usa a visualização própria e omite indução não selecionada", () => {
+  const dados = placeholdersDeResultados({ pontosLeitura: pontosComDoisFiltros(), salas: [FLUXO_COM_FILTROS("horizontal")] });
+  const ensaios = TODOS_OS_ENSAIOS.filter((tipo) => tipo !== "paralelismoFluxo");
+  const { texto } = renderizarModeloCompleto("fluxo_laminar.docx", {
+    ...dados,
+    ...condicoesDoModelo("fluxo_laminar", { ensaiosSelecionados: ensaios }),
+  });
+  assert.match(texto, /Dinâmica do fluxo de ar/);
+  assert.doesNotMatch(texto, /2 - Não houve escape de ar/);
+  assert.doesNotMatch(texto, /Tipo de Fumaça/);
+  assert.match(texto, /predominantemente horizontal/);
+  assert.match(texto, /Fluxo Laminar Horizontal/);
+  assert.doesNotMatch(texto, /INDUÇÃO DE CONTAMINAÇÃO|Indução de Contaminação/);
+  assert.doesNotMatch(texto, /PARALELISMO DO FLUXO/);
+  assert.match(texto, /Anexo 8 – Verificação da Calibração/);
+  assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
+});
+
+test("critério de velocidade definido pelo elaborador muda o texto e a conformidade", () => {
+  const salas = [FLUXO_COM_FILTROS("vertical", { velocidadeMin: "0,40", velocidadeMax: "0,50", desvioMax: "10" })];
+  const dados = placeholdersDeResultados({ pontosLeitura: pontosComDoisFiltros("0.38"), salas });
+  assert.equal(dados.criterio_velocidade, "0,40 a 0,50");
+  assert.equal(dados.criterio_dpr, "10");
+  assert.deepEqual(dados.velocidadeFiltros.map((filtro) => [filtro.criterio, filtro.criterioDesvio, filtro.resultado]), [
+    ["0,40 a 0,50", "\u2264 10%", "Conforme"],
+    ["0,40 a 0,50", "\u2264 10%", "N\u00e3o conforme"],
+  ]);
+  assert.equal(dados.velocidadePontos[0].criterio, "M\u00e9dia: 0,40 a 0,50 m/s\nDPR \u2264 10%");
+  // Só o máximo: o mínimo apagado na elaboração deixa o critério aberto por baixo.
+  const soMaximo = placeholdersDeResultados({
+    pontosLeitura: pontosComDoisFiltros("0.38"),
+    salas: [FLUXO_COM_FILTROS("vertical", { velocidadeMin: "", velocidadeMax: "0,54" })],
+  });
+  assert.equal(soMaximo.criterio_velocidade, "\u2264 0,54");
+  assert.equal(soMaximo.velocidadeFiltros[1].resultado, "Conforme");
 });

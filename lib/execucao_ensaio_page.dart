@@ -37,6 +37,11 @@ List<String> _verificacoesVisualizacaoDo(String local) => [
       '2 - Não houve escape de ar do interior $local',
     ];
 
+/// Fluxo Laminar horizontal: uma única verificação, como no modelo do cliente.
+const List<String> _verificacoesVisualizacaoHorizontal = [
+  'Dinâmica do fluxo de ar: o ar flui no sentido laminar, sem turbulências',
+];
+
 class ResultadoExecucaoEnsaio {
   final bool completo;
   final LiberacaoSupervisor? liberacao;
@@ -108,7 +113,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
   bool _enviandoFoto = false;
   final Map<String, String> _origemLeituras = {};
   Map<String, dynamic> _integridade = {};
-  final List<bool?> _verificacoesVisualizacao = [null, null];
+  late final List<bool?> _verificacoesVisualizacao = List<bool?>.filled(_rotulosVerificacoes.length, null);
   final TextEditingController _tempoDissipacaoController = TextEditingController();
   final TextEditingController _tempoRecuperacaoController = TextEditingController();
   late List<TextEditingController> _controllersDistancias;
@@ -151,6 +156,18 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
         _ => 'da cabine',
       };
   bool get _ehVisualizacaoPesagem => _temCamposDeCabine && widget.ensaio.tipo == TipoEnsaio.visualizacaoFluxo;
+  bool get _ehFluxoHorizontal =>
+      widget.tipoProjeto == EnsaioModel.tipoFluxoLaminar &&
+      widget.sala.configEnsaios['equipamento']?['tipoFluxo']?.toString() == 'horizontal';
+  List<String> get _rotulosVerificacoes =>
+      _ehFluxoHorizontal ? _verificacoesVisualizacaoHorizontal : _verificacoesVisualizacaoDo(_localDaVisualizacao);
+  // Velocidade com critério de média/DPR da elaboração (a Capela usa as aberturas do visor).
+  bool get _ehVelocidadeComCriterio =>
+      widget.ensaio.tipo == TipoEnsaio.velocidadeFluxo &&
+      widget.tipoProjeto != EnsaioModel.tipoHvac &&
+      widget.tipoProjeto != EnsaioModel.tipoCapelaExaustao;
+  CriterioVelocidade get _criterioVelocidade =>
+      CriterioVelocidade.daConfiguracao(widget.sala.configEnsaios[TipoEnsaio.velocidadeFluxo.name]);
   bool get _ehParalelismoPesagem => _temCamposDeCabine && widget.ensaio.tipo == TipoEnsaio.paralelismoFluxo;
   bool get _ehPesagemComCamposProprios => _ehVisualizacaoPesagem || _ehParalelismoPesagem;
   bool get _usaLeituraPorCamera =>
@@ -408,7 +425,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
             child: DropdownButtonFormField<bool?>(
               initialValue: _verificacoesVisualizacao[i],
               decoration: InputDecoration(
-                labelText: _verificacoesVisualizacaoDo(_localDaVisualizacao)[i],
+                labelText: _rotulosVerificacoes[i],
               ),
               items: const [
                 DropdownMenuItem<bool?>(value: null, child: Text('Selecione')),
@@ -421,14 +438,15 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
               }),
             ),
           ),
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: TextField(
-            controller: _tempoDissipacaoController,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: 'Tempo de dissipação (segundos)'),
+        if (!_ehFluxoHorizontal)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: TextField(
+              controller: _tempoDissipacaoController,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Tempo de dissipação (segundos)'),
+            ),
           ),
-        ),
       ];
 
   List<Widget> _camposParalelismoPesagem() => [
@@ -507,10 +525,17 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
           conforme: RegrasPesagem.paralelismoConforme(_numerosDosControllers(_controllersPrincipais)),
         );
       }
+      if (_ehVelocidadeComCriterio) {
+        return ResultadoValidacaoEnsaio(
+          erros: resultado.erros,
+          conforme: RegrasPesagem.velocidadeConformePorFiltro(_gruposDeVelocidade(), criterio: _criterioVelocidade),
+        );
+      }
       return resultado;
     }
     final conforme = switch (widget.ensaio.tipo) {
-      TipoEnsaio.velocidadeFluxo => RegrasPesagem.velocidadeConforme(_numerosDosControllers(_controllersPrincipais)),
+      TipoEnsaio.velocidadeFluxo =>
+        RegrasPesagem.velocidadeConformePorFiltro(_gruposDeVelocidade(), criterio: _criterioVelocidade),
       TipoEnsaio.visualizacaoFluxo => RegrasPesagem.visualizacaoConforme(_verificacoesVisualizacao),
       TipoEnsaio.integridadeFiltros => RegrasPesagem.integridadeFinal(
           concentracoesPct: _numerosDosControllers(_controllersPrincipais),
@@ -553,7 +578,9 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
 
   Map<String, dynamic> _dadosResultadoCalculado() {
     final dados = <String, dynamic>{
-      'criterio': widget.sala.configEnsaios[widget.ensaio.tipo.name]?['criterio'] ?? '',
+      'criterio': _ehVelocidadeComCriterio
+          ? _criterioVelocidade.descricao
+          : widget.sala.configEnsaios[widget.ensaio.tipo.name]?['criterio'] ?? '',
       'frequencia': _frequenciaController.text.trim(),
       'concentracao': _concentracaoController.text.trim(),
       'vazaoCriterio': _vazaoCriterioController.text.trim(),
@@ -601,6 +628,19 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
 
   List<double?> _numerosDosControllers(List<TextEditingController> controllers) =>
       [for (final controller in controllers) RegrasPesagem.numero(controller.text)];
+
+  /// Pontos de velocidade agrupados por unidade de filtro (pontos/filtro da elaboração).
+  /// Sem filtros cadastrados, todos os pontos formam um único grupo.
+  List<List<double?>> _gruposDeVelocidade() {
+    final valores = _numerosDosControllers(_controllersPrincipais);
+    final porFiltro =
+        int.tryParse(widget.sala.configEnsaios[TipoEnsaio.velocidadeFluxo.name]?['pontos']?.toString() ?? '') ?? 0;
+    if (porFiltro < 1 || widget.filtroIds.every((id) => id == null)) return [valores];
+    return [
+      for (var i = 0; i < valores.length; i += porFiltro)
+        valores.sublist(i, math.min(i + porFiltro, valores.length)),
+    ];
+  }
 
   List<Map<String, dynamic>> _vazaoPorFiltroPesagem() {
     final velocidadesPorFiltro = <String, List<double>>{};
@@ -854,7 +894,12 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
                 controller: _vazaoCriterioController,
                 decoration: const InputDecoration(labelText: 'Vazão / critério'),
               ),
-            if ((widget.sala.configEnsaios[widget.ensaio.tipo.name]?['criterio']?.toString() ?? '').isNotEmpty)
+            if (_ehVelocidadeComCriterio)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text('Critério configurado: ${_criterioVelocidade.descricao}'),
+              )
+            else if ((widget.sala.configEnsaios[widget.ensaio.tipo.name]?['criterio']?.toString() ?? '').isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text('Critério configurado: ${widget.sala.configEnsaios[widget.ensaio.tipo.name]?['criterio']}'),

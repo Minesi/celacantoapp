@@ -983,6 +983,8 @@ function aplicarPlaceholdersDeEnsaios(dados, projeto, contexto) {
   dados["DATA DO TESTE"] = dados["DATA DO TESTE "];
   dados["DATA ELABORACAO"] = dataDaTransicao(historico, "pronto_para_campo", dataCriacao);
   dados["DATA ELABORADOR"] = dados["DATA ELABORACAO"];
+  // Tabela de revisão do documento: uma linha por emissão (hoje só a emissão inicial).
+  dados.revisoes = [{ versao: "000", natureza: "Qualificação periódica", data: dados["DATA ELABORACAO"] }];
   dados["VALIDADE DO TESTE"] = validadeDoTeste(ultimoTeste, projeto.validadeTestesMeses);
   dados["NOME DO TECNICO"] = contexto.nomeTecnico || projeto.tecnicoEmail || "";
   dados["ASSINATURA ELABORADOR"] = contexto.nomeElaborador || "";

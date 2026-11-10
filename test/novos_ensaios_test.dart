@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:celacantoapp/ensaio_model.dart';
+import 'package:celacantoapp/filtro_model.dart';
 import 'package:celacantoapp/norma_calculo_service.dart';
 import 'package:celacantoapp/sala_model.dart';
 
@@ -46,6 +47,27 @@ void main() {
     expect(norma.pontosExigidos(corredor, TipoEnsaio.visualizacaoFluxo), 2);
     expect(norma.rotulosDosPontos(corredor, TipoEnsaio.pressao), ['Corredor → Compressão', 'Corredor → Externo']);
     expect(norma.filtrosDosPontos(corredor, TipoEnsaio.pressao), [null, null]);
+  });
+
+  test('Fluxo Laminar com filtros cadastrados mede um ponto por filtro e a velocidade por filtro', () {
+    final fluxo = SalaModel(
+      id: 'S1',
+      nome: 'FUV 03',
+      area: 0,
+      volume: 0,
+      grau: GrauSala.d,
+      filtros: [
+        FiltroModel(id: 'F1', tipo: TipoFiltro.h14, quantidade: 1, localizacao: LocalizacaoFiltro.terminal, dimensoes: '1220 x 610 x 78'),
+        FiltroModel(id: 'F2', tipo: TipoFiltro.h13, quantidade: 1, localizacao: LocalizacaoFiltro.terminal, dimensoes: '610 x 305 x 78'),
+      ],
+      configEnsaios: const {'velocidadeFluxo': {'pontos': '3'}},
+    );
+    expect(norma.pontosExigidos(fluxo, TipoEnsaio.avaliacaoFiltragem), 2);
+    expect(norma.pontosExigidos(fluxo, TipoEnsaio.integridadeFiltros), 2);
+    expect(norma.pontosExigidos(fluxo, TipoEnsaio.velocidadeFluxo), 6);
+    expect(norma.rotulosDosPontos(fluxo, TipoEnsaio.velocidadeFluxo)[3], 'F2 (H13) — Ponto 1');
+    expect(EnsaioModel.catalogoDoTipo(EnsaioModel.tipoFluxoLaminar).map((e) => e.tipo),
+        contains(TipoEnsaio.inducaoContaminacao));
   });
 
   test('temperatura e umidade usam os pontos da elaboração; indução tem um ponto', () {

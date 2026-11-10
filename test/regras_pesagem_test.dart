@@ -17,6 +17,28 @@ void main() {
     expect(RegrasPesagem.velocidadeConforme([]), isNull);
   });
 
+  test('critério de velocidade vem da elaboração, com o padrão quando não informado', () {
+    final padrao = CriterioVelocidade.daConfiguracao(null);
+    expect([padrao.minimoMs, padrao.maximoMs, padrao.desvioMaxPct], [0.36, 0.54, 15]);
+    expect(padrao.descricao, 'média 0,36 a 0,54 m/s; DPR ≤ 15%');
+
+    final editado = CriterioVelocidade.daConfiguracao({'velocidadeMin': '0,40', 'velocidadeMax': '0,50', 'desvioMax': '10'});
+    expect(RegrasPesagem.velocidadeConforme([0.45, 0.45], criterio: editado), isTrue);
+    expect(RegrasPesagem.velocidadeConforme([0.38, 0.38], criterio: editado), isFalse);
+
+    // Mínimo apagado pelo elaborador: só o máximo vale.
+    final soMaximo = CriterioVelocidade.daConfiguracao({'velocidadeMin': '', 'velocidadeMax': '0,54'});
+    expect(soMaximo.descricao, 'média ≤ 0,54 m/s; DPR ≤ 15%');
+    expect(RegrasPesagem.velocidadeConforme([0.20, 0.20], criterio: soMaximo), isTrue);
+  });
+
+  test('velocidade por filtro exige que cada filtro atenda o critério', () {
+    expect(RegrasPesagem.velocidadeConformePorFiltro([[0.42, 0.43], [0.43, 0.44]]), isTrue);
+    expect(RegrasPesagem.velocidadeConformePorFiltro([[0.42, 0.43], [0.30, 0.31]]), isFalse);
+    expect(RegrasPesagem.velocidadeConformePorFiltro([[0.30, 0.31], [0.43, null]]), isFalse);
+    expect(RegrasPesagem.velocidadeConformePorFiltro([[0.42, 0.43], [0.43, null]]), isNull);
+  });
+
   test('calcula vazão por filtro a partir da média dos seus pontos', () {
     final vazoes = RegrasPesagem.vazaoPorFiltro([
       const MedicaoVelocidadeFiltro(dimensoes: '1250 x 730', velocidades: [0.46]),

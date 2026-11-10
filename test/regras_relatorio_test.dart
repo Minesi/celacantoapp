@@ -15,7 +15,7 @@ FiltroModel _filtro(String id, TipoFiltro tipo, int qtd) =>
 void main() {
   group('Tipos de filtro G4/F9/H14', () {
     test('enum contém apenas G4, F9 e H14', () {
-      expect(TipoFiltro.values.map((t) => t.name.toUpperCase()), ['G4', 'F9', 'H14']);
+      expect(TipoFiltro.values.map((t) => t.name.toUpperCase()), ['G4', 'F9', 'H13', 'H14']);
     });
 
     test('valores legados são convertidos na leitura', () {
@@ -88,6 +88,7 @@ void main() {
         TipoEnsaio.paralelismoFluxo,
         TipoEnsaio.visualizacaoFluxo,
         TipoEnsaio.contagemParticulas,
+        TipoEnsaio.inducaoContaminacao,
       ]);
     });
   });

@@ -223,14 +223,14 @@ void main() {
     anotar('Equipamento $nomeSistemaTeste criado na elaboração, sem máquinas nem salas');
 
     // Só Integridade: Contagem de Partículas exige foto, indisponível no Windows.
-    // Quantidade de pontos livre e um único filtro informado no próprio ensaio.
+    // Um filtro H14 com 2 unidades no equipamento: um ponto de integridade por unidade.
     await tocar(tester, find.text('Integridade de Filtros').first);
     await aguardar(tester, const Duration(milliseconds: 500));
-    await tester.enterText(find.widgetWithText(TextFormField, 'Pontos'), '2');
-    await tester.enterText(find.widgetWithText(TextFormField, 'Filtro'), 'HEPA H14');
-    await tester.enterText(find.widgetWithText(TextFormField, 'Dimensões do filtro (mm)'), '1250 x 730');
+    await tocar(tester, find.text('Adicionar filtro'));
+    await tester.enterText(find.widgetWithText(TextFormField, 'Dimensões (mm)'), '1250 x 730');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Qtd.'), '2');
     await aguardar(tester, const Duration(milliseconds: 300));
-    await capturar(tester, 'elaboracao_completa', 'Integridade de Filtros em 2 pontos do filtro HEPA H14');
+    await capturar(tester, 'elaboracao_completa', 'Integridade de Filtros nas 2 unidades do filtro H14');
 
     await tocar(tester, find.text('Concluir Elaboração'));
     try {
@@ -250,13 +250,11 @@ void main() {
     final handlingUnits = await db.getHandlingUnitsPorProjeto(projetoId);
     expect(handlingUnits, isEmpty);
     expect(salas.single['nome'], nomeSistemaTeste);
-    final configIntegridade = Map<String, dynamic>.from(
-      (salas.single['configEnsaios'] as Map)['integridadeFiltros'] as Map,
-    );
-    expect(configIntegridade['pontos'].toString(), '2');
-    expect(configIntegridade['nomeFiltro'], 'HEPA H14');
-    expect(configIntegridade['dimensoesFiltro'], '1250 x 730');
-    anotar('Projeto $projetoId pronto para campo: equipamento único, 2 pontos e filtro HEPA H14');
+    final filtros = List<Map>.from(salas.single['filtros'] as List);
+    expect(filtros.single['tipo'], 'h14');
+    expect(filtros.single['quantidade'].toString(), '2');
+    expect(filtros.single['dimensoes'], '1250 x 730');
+    anotar('Projeto $projetoId pronto para campo: equipamento único com filtro H14 (2 unidades)');
 
     // --- CAMPO ---
     await tocar(tester, find.text('Utilização do Relatório'));
@@ -299,20 +297,20 @@ void main() {
 
     await tocar(tester, botaoEnsaio);
     await waitFor(tester, find.text('Concluir Ensaio'));
-    await tester.enterText(find.widgetWithText(TextField, 'Ponto 1'), '0.005');
+    await tester.enterText(find.widgetWithText(TextField, 'Filtro 1 (H14)'), '0.005');
     await tocar(tester, find.text('Encerrar Incompleto (requer supervisor)'));
     await waitFor(tester, find.text('Teste Incompleto'));
     expect(find.text('Código do autenticador'), findsOneWidget);
     anotar('Encerramento incompleto exige liberação do supervisor; cancelado');
     await tocar(tester, find.text('Cancelar'));
 
-    await tester.enterText(find.widgetWithText(TextField, 'Ponto 2'), '0.008');
+    await tester.enterText(find.widgetWithText(TextField, 'Filtro 2 (H14)'), '0.008');
     await escolherNoDropdown(
       tester,
       find.byType(DropdownButtonFormField<bool?>),
       'Conforme',
     );
-    await capturar(tester, 'campo_execucao', 'Integridade: 2 pontos do HEPA H14 preenchidos');
+    await capturar(tester, 'campo_execucao', 'Integridade: as 2 unidades do H14 preenchidas');
     await tocar(tester, find.text('Concluir Ensaio'));
     await waitFor(tester, find.text('Testes realizados: 2 de 2'));
     await aguardarStatus('emRevisao');
@@ -421,7 +419,7 @@ void main() {
       reason: 'DOCX sem técnico/revisor',
     );
     // Integridade: uma linha por ponto e o nome do filtro uma única vez (célula mesclada).
-    expect('HEPA H14'.allMatches(texto).length, 1, reason: 'Filtro deve aparecer uma vez na integridade');
+    expect('Absoluto H14'.allMatches(texto).length, 1, reason: 'Filtro deve aparecer uma vez na integridade');
     for (final esperado in ['1250 x 730', '0,006', '0,008']) {
       expect(texto, contains(esperado), reason: 'DOCX sem "$esperado" na tabela de integridade');
     }

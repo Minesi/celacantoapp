@@ -168,7 +168,7 @@ class EnsaioModel {
         tipo: TipoEnsaio.inducaoContaminacao,
         nome: 'Indução de Contaminação',
         ferramentasNecessarias: const ['Fotômetro'],
-        aplicavelTiposProjeto: const [tipoCabineSegurancaBiologica],
+        aplicavelTiposProjeto: const [tipoFluxoLaminar, tipoCabineSegurancaBiologica],
       ),
       EnsaioModel(
         tipo: TipoEnsaio.recuperacaoParticulas,

@@ -144,12 +144,23 @@ Ajustes da reunião de 2026-10-29 com a cliente.
   | Chave | Uso |
   |---|---|
   | `pontos` | quantidade de pontos, sem máximo (recuperação/queda = 3 e visualização = 1 são fixos) |
-  | `nomeFiltro`, `dimensoesFiltro` | filtro único do ensaio fora do HVAC (avaliação, velocidade, integridade); as dimensões dão área e vazão |
+  | `nomeFiltro`, `dimensoesFiltro` | filtro único do ensaio fora do HVAC e do Fluxo Laminar (Pesagem, CSB); as dimensões dão área e vazão |
   | `estado` | `repouso`, `operacao` ou `ambos` — só Contagem e Ruído; ausente = os dois |
   | `classe_<estado>` | Contagem: `Grau A`–`Grau D` (IN 35) ou `ISO 5`–`ISO 8` |
   | `criterioMax_<estado>`, `criterioMax5um_<estado>` | limites de 0,5 µm e 5 µm (pré-preenchidos pela classe, editáveis) |
   | `mediaEsperada`, `localizacoes`, `criterio` | velocidade e critério livre |
-  | `tipoFumaca`, `sentidoFluxo` | visualização (Pesagem e Fluxo Laminar) |
+  | `velocidadeMin`, `velocidadeMax`, `desvioMax` | critério da velocidade (Fluxo Laminar, Pesagem, CSB): média mín./máx. em m/s e DPR máx. em %. Ausente = 0,36 / 0,54 / 15; apagado = sem limite daquele lado |
+  | `tipoFumaca`, `sentidoFluxo` | visualização (Pesagem e Fluxo Laminar; o horizontal não usa) |
+  | `equipamento.tipoFluxo` | Fluxo Laminar: `vertical` (padrão), `horizontal` ou `modulado` (chave `equipamento`, não é um ensaio) |
+
+- **Fluxo Laminar com filtros cadastrados:** o equipamento guarda os filtros em `SalaModel.filtros`
+  (classe H13/H14, dimensões e quantidade), cadastrados na seção "Equipamento" da elaboração. Avaliação e
+  integridade têm um ponto por unidade de filtro; a velocidade usa `pontos` por filtro
+  (`NormaCalculoService`). Em campo, a conformidade da velocidade é automática e cada filtro precisa
+  atender o critério sozinho (`RegrasPesagem.velocidadeConformePorFiltro` + `CriterioVelocidade`,
+  espelho de `criterioDeVelocidade` no backend). O tipo de fluxo horizontal tem uma única verificação
+  na visualização ("dinâmica do fluxo de ar") e não registra tempo de dissipação.
+- A Indução de Contaminação vale para CSB e Fluxo Laminar.
 
 - Limites da Contagem: `lib/criterios_contagem.dart` com espelho em `functions/criterios_contagem.js`
   (mesma tabela; mudar os dois juntos). Grau D em operação não tem limite na IN 35 (impresso "-").
@@ -192,6 +203,12 @@ Ajustes da reunião de 2026-10-29 com a cliente.
     área m², mínimo e máximo em m/s; 30% e 15% sugeridos). Os pontos se repetem em cada abertura.
   - **CSB:** ensaio novo `inducaoContaminacao` (penetração no lado limpo em `valor05um`, concentração do lado
     sujo em `valor5um`; critério < 0,01%).
+  - **Fluxo Laminar** (modelos FMU, FUV e FLH do cliente, 10/11/2026): anexo da Indução depois do paralelismo;
+    tabela "Revisão" (`{#revisoes}`, preenchida em `index.js`); avaliação com colunas Especificações
+    ("Absoluto") e Modelo (`{m_modelo}` = H13/H14); critério da velocidade no resumo
+    (`{criterio_velocidade}`, `{criterio_dpr}`, também na Pesagem e na CSB); visualização em dois formatos
+    (`{#vis_padrao}` e `{#vis_horizontal}`); `{orientacao_fluxo}` e `{descricao_fluxo}` conforme o tipo de fluxo.
+    Os três `.docx` `CCR-*` em `functions/templates/` são só referência (não são usados pelo app).
   - **HVAC:** pares de salas em `configEnsaios.pressao.pares` da sala de maior pressão (`menor`, `minimo`,
     `maximo` em Pa): um ponto de pressão e um de visualização por par. Ensaio novo `temperaturaUmidade`
     (temperatura em `valor05um`, umidade em `valor5um`; 15 a 30 °C e < 80 %UR, editáveis). Recuperação grava

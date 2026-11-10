@@ -11,6 +11,7 @@ const ANEXOS_MODELO = [
   "contagem",
   "visualizacao",
   "paralelismo",
+  "inducao",
   "calibracao",
   "assinaturas",
   "conclusao",
@@ -25,6 +26,7 @@ const FERRAMENTAS_POR_ENSAIO = Object.freeze({
   paralelismoFluxo: ["Máquina de Fumaça"],
   visualizacaoFluxo: ["Máquina de Fumaça"],
   contagemParticulas: ["Contador de Partículas"],
+  inducaoContaminacao: ["Fotômetro"],
   recuperacaoParticulas: ["Contador de Partículas"],
   quedaEnergia: ["Contador de Partículas"],
   vazaoInsuflacao: ["Balômetro"],
@@ -46,6 +48,7 @@ function condicoesDeEnsaios(projeto) {
     visualizacao: selecionados.has("visualizacaoFluxo"),
     paralelismo: selecionados.has("paralelismoFluxo")
       || Boolean(String(paralelismo.resultado || "").trim() || String(paralelismo.fotoUrl || "").trim()),
+    inducao: selecionados.has("inducaoContaminacao"),
     calibracao: true,
     assinaturas: true,
     conclusao: true,
@@ -409,6 +412,31 @@ function valorMedido(ponto, campo) {
 
 const porNumeroDoPonto = (a, b) => (Number.parseInt(a.numeroPonto, 10) || 0) - (Number.parseInt(b.numeroPonto, 10) || 0);
 
+// Especificação impressa na avaliação do filtro para cada classe cadastrada.
+const ESPECIFICACAO_POR_CLASSE = Object.freeze({ G4: 'Grosso', F9: 'Fino', H13: 'Absoluto', H14: 'Absoluto' });
+
+const DESCRICAO_POR_TIPO_DE_FLUXO = Object.freeze({
+  vertical: 'Fluxo Laminar Unidirecional Vertical',
+  horizontal: 'Fluxo Laminar Horizontal',
+  modulado: 'Fluxo Laminar Modulado',
+});
+
+// Critério da velocidade escolhido na elaboração. Campo ausente usa o padrão (0,36 a 0,54 m/s e
+// DPR ≤ 15%); campo apagado pelo elaborador fica sem limite daquele lado.
+function criterioDeVelocidade(configuracao) {
+  const config = configuracao || {};
+  const valor = (campo, padrao) => (config[campo] === undefined || config[campo] === null ? padrao : config[campo]);
+  const media = faixa(valor('velocidadeMin', '0,36'), valor('velocidadeMax', '0,54'));
+  const desvio = valor('desvioMax', '15');
+  const desvioMax = numeroParaCalculo(desvio);
+  return {
+    textoMedia: media.texto,
+    textoDesvio: desvioMax === null ? '-' : textoDoLimite(desvio),
+    atende: (mediaMs, desvioRelativo) => mediaMs !== null && mediaMs !== undefined && media.atende(mediaMs)
+      && (desvioMax === null || desvioRelativo <= desvioMax),
+  };
+}
+
 function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas = [] } = {}) {
   const pontos = listaNormalizada(pontosLeitura);
   const resultados = listaNormalizada(resultadosEnsaios);
@@ -448,13 +476,21 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
   }), (linha) => linha.estado, ['estado', 'criterio', 'media', 'resultado']);
 
   const unidadesDeFiltro = (salas || []).flatMap((sala) =>
-    (sala.filtros || []).flatMap((filtro) =>
-      Array.from({ length: Number(filtro.quantidade) || 0 }, () => ({
+    (sala.filtros || []).flatMap((filtro) => {
+      // Filtros cadastrados (HVAC e equipamento do Fluxo Laminar): "Absoluto" + classe "H14".
+      const classe = valorTexto(filtro.tipo).toUpperCase();
+      const especificacao = ESPECIFICACAO_POR_CLASSE[classe] || classe;
+      return Array.from({ length: Number(filtro.quantidade) || 0 }, () => ({
         ...filtro,
+        nome: [especificacao, classe].filter(Boolean).join(' '),
+        especificacao,
+        modelo: classe,
+        cadastrado: true,
         salaNome: sala.nome || '',
         mediaEsperada: sala.configEnsaios?.velocidadeFluxo?.mediaEsperada,
         localizacoes: sala.configEnsaios?.velocidadeFluxo?.localizacoes,
-      }))));
+      }));
+    }));
   // Fora do HVAC não há filtros cadastrados: cada ensaio informa um único filtro (nome e dimensões).
   const filtroDoEnsaio = (tipo) => {
     const configuracao = equipamento.configEnsaios?.[tipo] || {};
@@ -472,19 +508,19 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
   const numerarPorFiltro = (linhas) => {
     const contagem = new Map();
     return linhas.map((linha) => {
-      const chave = `${linha.filtro}|${linha.dimensoes}`;
+      const chave = chaveDoFiltro(linha);
       contagem.set(chave, (contagem.get(chave) || 0) + 1);
       return { ...linha, ponto: String(contagem.get(chave)) };
     });
   };
-  const chaveDoFiltro = (linha) => `${linha.filtro}|${linha.dimensoes}`;
+  const chaveDoFiltro = (linha) => `${linha.filtro}|${linha.modelo || ''}|${linha.dimensoes}`;
   saida.avaliacaoFiltros = porTipo('avaliacaoFiltragem')
     .sort(porNumeroDoPonto)
     .map((ponto, indice) => {
       const filtro = filtroDoPonto('avaliacaoFiltragem', indice);
       const perda = numeroParaCalculo(valorPrimarioDoPonto(ponto));
       return {
-        filtro: valorTexto(filtro.nome || filtro.tipo) || '-',
+        filtro: valorTexto(filtro.especificacao || filtro.nome || filtro.tipo) || '-',
         tipo: valorTexto(filtro.tipo) || '-',
         modelo: valorTexto(filtro.modelo) || '-',
         dimensoes: valorTexto(filtro.dimensoes) || '-',
@@ -494,7 +530,8 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
         resultado: perda === null ? '-' : (perda <= 500 ? 'Conforme' : 'N\u00e3o conforme'),
       };
     });
-  saida.avaliacaoFiltros = comMesclagem(numerarPorFiltro(saida.avaliacaoFiltros), chaveDoFiltro, ['filtro', 'dimensoes', 'criterio']);
+  saida.avaliacaoFiltros = comMesclagem(numerarPorFiltro(saida.avaliacaoFiltros), chaveDoFiltro,
+    ['filtro', 'modelo', 'dimensoes', 'criterio']);
 
   saida.integridadeFiltros = porTipo('integridadeFiltros')
     .sort(porNumeroDoPonto)
@@ -522,6 +559,9 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
   const pontosPorFiltro = unidadesDeFiltro.length > 0
     ? Math.max(1, Math.round(pontosVelocidade.length / unidadesDeFiltro.length))
     : Math.max(1, pontosVelocidade.length);
+  const criterioVelocidade = criterioDeVelocidade(equipamento.configEnsaios?.velocidadeFluxo);
+  saida.criterio_velocidade = criterioVelocidade.textoMedia;
+  saida.criterio_dpr = criterioVelocidade.textoDesvio;
   saida.velocidadeFiltros = filtrosVelocidade.map((unidade, indice) => {
     const pontosDoFiltro = pontosVelocidade.slice(indice * pontosPorFiltro, (indice + 1) * pontosPorFiltro);
     const valores = pontosDoFiltro
@@ -533,22 +573,26 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
       : 0;
     const area = areaDoFiltroM2(unidade.dimensoes);
     const vazao = media !== null && area !== null ? media * area * 3600 : null;
-    const conforme = media !== null && media >= 0.36 && media <= 0.54 && desvioRelativo <= 15;
+    const conforme = criterioVelocidade.atende(media, desvioRelativo);
     const mediaEsperada = numeroParaCalculo(unidade.mediaEsperada);
     const localizacoesDoFiltro = String(unidade.localizacoes || '').split(',').map((texto) => texto.trim()).filter(Boolean);
+    const nomeDoFiltro = valorTexto(unidade.nome || unidade.tipo) || '-';
     return {
-      filtro: valorTexto(unidade.nome || unidade.tipo) || '-',
+      // Filtros cadastrados levam as dimensões para distinguir unidades de tamanhos diferentes.
+      filtro: unidade.cadastrado && valorTexto(unidade.dimensoes)
+        ? `${nomeDoFiltro} (${valorTexto(unidade.dimensoes)})`
+        : nomeDoFiltro,
       pontos: pontosDoFiltro.map((ponto, i) => ({
         ponto: localizacoesDoFiltro[i] || String(i + 1),
         valor: formatadoOuTraco(numeroParaCalculo(valorPrimarioDoPonto(ponto)), 3),
       })),
       mediaEsperada: formatadoOuTraco(mediaEsperada, 3),
       mediaMs: formatadoOuTraco(media, 3),
-      criterioDesvio: '\u2264 15%',
+      criterioDesvio: `\u2264 ${criterioVelocidade.textoDesvio}%`,
       desvioCalculado: formatadoOuTraco(media === null ? null : desvioRelativo, 2),
       area: formatadoOuTraco(area, 4),
       vazao: formatadoOuTraco(vazao, 1),
-      criterio: '0,36 a 0,54',
+      criterio: criterioVelocidade.textoMedia,
       resultado: media === null ? '-' : (conforme ? 'Conforme' : 'N\u00e3o conforme'),
     };
   });
@@ -560,7 +604,7 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
       valor: ponto.valor,
       media: filtro.mediaMs,
       desvio: filtro.desvioCalculado,
-      criterio: 'M\u00e9dia: 0,36 a 0,54 m/s\nDPR \u2264 15%',
+      criterio: `M\u00e9dia: ${criterioVelocidade.textoMedia} m/s\nDPR \u2264 ${criterioVelocidade.textoDesvio}%`,
       resultado: filtro.resultado,
     }))), (linha) => linha.grupo, ['filtro', 'media', 'desvio', 'criterio', 'resultado']);
 
@@ -666,6 +710,13 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
     .find((config) => config.tipoFumaca || config.sentidoFluxo) || {};
   saida.tipo_fumaca = valorTexto(configVisualizacao.tipoFumaca) || 'Glicerina';
   saida.sentido_fluxo = valorTexto(configVisualizacao.sentidoFluxo) || 'Unidirecional';
+
+  // Tipo do Fluxo Laminar escolhido na elaboração: o horizontal tem visualização própria.
+  const tipoFluxo = valorTexto(equipamento.configEnsaios?.equipamento?.tipoFluxo).toLowerCase();
+  saida.vis_horizontal = tipoFluxo === 'horizontal';
+  saida.vis_padrao = !saida.vis_horizontal;
+  saida.orientacao_fluxo = saida.vis_horizontal ? 'horizontal' : 'vertical';
+  saida.descricao_fluxo = DESCRICAO_POR_TIPO_DE_FLUXO[tipoFluxo] || 'Fluxo Laminar Unidirecional';
 
   const conformidadeDoTipo = (tipo) => {
     const conformes = resultados

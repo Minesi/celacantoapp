@@ -87,6 +87,8 @@ Widget _app({
   CapturadorOcr? capturadorOcr,
   String tipoProjeto = 'Fluxo Laminar',
   List<String> dimensoesPorPonto = const [],
+  List<String> rotulos = const ['Ponto 1'],
+  List<String?> filtroIds = const [null],
 }) {
   final instrumento = _instrumento(ensaio.ferramentasNecessarias.single);
   return MaterialApp(
@@ -100,8 +102,8 @@ Widget _app({
       dominio: 'teste.local',
       tipoProjeto: tipoProjeto,
       dimensoesPorPonto: dimensoesPorPonto,
-      rotulos: const ['Ponto 1'],
-      filtroIds: const [null],
+      rotulos: rotulos,
+      filtroIds: filtroIds,
       dbHelper: database,
       projetoService: projetoService,
       ferramentasJaEscaneadas: {ensaio.ferramentasNecessarias.single: [instrumento]},
@@ -303,6 +305,91 @@ void main() {
     expect(resultado.conforme, isTrue);
     expect(resultado.dados['verificacoesVisualizacao'], [true, true]);
     expect(resultado.dados['tempoDissipacao'], '12');
+  });
+
+  testWidgets('visualização do Fluxo Laminar horizontal pede só a dinâmica do fluxo', (tester) async {
+    final database = _FakeExecucaoDatabase();
+    final projetoService = _FakeExecucaoProjetoService();
+    final sala = SalaModel(
+      id: 'S1',
+      nome: 'FLH 001',
+      area: 0,
+      volume: 0,
+      grau: GrauSala.d,
+      configEnsaios: const {
+        'equipamento': {'tipoFluxo': 'horizontal'},
+        'visualizacaoFluxo': {'pontos': '1'},
+      },
+    );
+    await tester.pumpWidget(_app(
+      ensaio: _ensaioVisualizacao(),
+      sala: sala,
+      database: database,
+      projetoService: projetoService,
+      tipoProjeto: EnsaioModel.tipoFluxoLaminar,
+      capturadorFoto: (_) async => 'foto-fake.jpg',
+    ));
+    await tester.pump();
+
+    expect(_dropdownComRotulo('2 - Não houve escape de ar do interior do fluxo'), findsNothing);
+    expect(_campoComRotulo('Tempo de dissipação (segundos)'), findsNothing);
+    await _escolherOpcao(
+        tester, _dropdownComRotulo('Dinâmica do fluxo de ar: o ar flui no sentido laminar, sem turbulências'), 'Conforme');
+    await tester.ensureVisible(find.text('Anexar Foto de Evidência'));
+    await tester.tap(find.text('Anexar Foto de Evidência'));
+    await tester.pumpAndSettle();
+    final concluir = find.text('Concluir Ensaio');
+    await tester.ensureVisible(concluir);
+    await tester.tap(concluir);
+    await tester.pumpAndSettle();
+
+    final resultado = projetoService.resultados.single;
+    expect(resultado.conforme, isTrue);
+    expect(resultado.dados['verificacoesVisualizacao'], [true]);
+  });
+
+  testWidgets('velocidade do Fluxo Laminar avalia cada filtro com o critério da elaboração', (tester) async {
+    final database = _FakeExecucaoDatabase();
+    final projetoService = _FakeExecucaoProjetoService();
+    final sala = SalaModel(
+      id: 'S1',
+      nome: 'FUV 03',
+      area: 0,
+      volume: 0,
+      grau: GrauSala.d,
+      configEnsaios: const {
+        'velocidadeFluxo': {'pontos': '2', 'velocidadeMin': '0,40', 'velocidadeMax': '0,50', 'desvioMax': '10'},
+      },
+    );
+    await tester.pumpWidget(_app(
+      ensaio: _ensaioVelocidade(),
+      sala: sala,
+      database: database,
+      projetoService: projetoService,
+      tipoProjeto: EnsaioModel.tipoFluxoLaminar,
+      rotulos: const ['F1 — Ponto 1', 'F1 — Ponto 2', 'F2 — Ponto 1', 'F2 — Ponto 2'],
+      filtroIds: const ['F1', 'F1', 'F2', 'F2'],
+    ));
+    await tester.pump();
+
+    expect(find.text('Critério configurado: média 0,4 a 0,5 m/s; DPR ≤ 10%'), findsOneWidget);
+    // O filtro 1 atende (0,45), o filtro 2 não (0,38): o ensaio reprova.
+    for (final (rotulo, valor) in const [
+      ('F1 — Ponto 1', '0.45'),
+      ('F1 — Ponto 2', '0.45'),
+      ('F2 — Ponto 1', '0.38'),
+      ('F2 — Ponto 2', '0.38'),
+    ]) {
+      await tester.enterText(find.bySemanticsLabel(rotulo), valor);
+    }
+    final concluir = find.text('Concluir Ensaio');
+    await tester.ensureVisible(concluir);
+    await tester.tap(concluir);
+    await tester.pumpAndSettle();
+
+    final resultado = projetoService.resultados.single;
+    expect(resultado.conforme, isFalse);
+    expect(resultado.dados['criterio'], 'média 0,4 a 0,5 m/s; DPR ≤ 10%');
   });
 
   testWidgets('paralelismo do Fluxo Laminar também calcula o ângulo por L e X', (tester) async {

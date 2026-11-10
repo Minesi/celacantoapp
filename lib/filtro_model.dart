@@ -1,5 +1,5 @@
 // lib/filtro_model.dart
-enum TipoFiltro { g4, f9, h14 }
+enum TipoFiltro { g4, f9, h13, h14 }
 
 // Valores gravados antes da troca para G4/F9/H14.
 const Map<String, TipoFiltro> _tiposFiltroLegados = {
@@ -12,6 +12,7 @@ extension TipoFiltroRotulo on TipoFiltro {
   String get rotulo => switch (this) {
         TipoFiltro.g4 => 'Grosso (G4)',
         TipoFiltro.f9 => 'Fino (F9)',
+        TipoFiltro.h13 => 'Absoluto (H13)',
         TipoFiltro.h14 => 'Absoluto (H14)',
       };
 }
