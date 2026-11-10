@@ -3,6 +3,7 @@
 // Nenhum valor da norma é fixado aqui: a tabela real e a fórmula para áreas acima do limite ainda
 // não foram enviadas pelo cliente ("dever de casa" da reunião de requisitos) e devem ser injetadas
 // via configuração assim que estiverem disponíveis.
+import 'criterios_contagem.dart';
 import 'ensaio_model.dart';
 import 'filtro_model.dart';
 import 'sala_model.dart';
@@ -47,17 +48,25 @@ class NormaCalculoService {
       tipo == TipoEnsaio.perdaCargaFiltros;
 
   /// Nº de pontos que o técnico precisa registrar para um ensaio numa sala.
-  /// Ensaios por filtro exigem 1 ponto por unidade de filtro (saída) da sala.
+  /// HVAC: ensaios por filtro exigem 1 ponto por unidade de filtro (saída) da sala.
+  /// Demais tipos (equipamento sem filtros cadastrados): a quantidade definida na elaboração.
   int pontosExigidos(SalaModel sala, TipoEnsaio tipo) {
     final minimoUm = sala.totalFiltros > 0 ? sala.totalFiltros : 1;
     final configuracao = sala.configEnsaios[tipo.name] ?? const <String, dynamic>{};
     final pontosConfigurados = int.tryParse(configuracao['pontos']?.toString() ?? '') ?? 0;
     switch (tipo) {
-      case TipoEnsaio.avaliacaoFiltragem:
-        return minimoUm;
+      case TipoEnsaio.recuperacaoParticulas:
+      case TipoEnsaio.quedaEnergia:
+        return 3; // inicial / gerada / final
+      case TipoEnsaio.visualizacaoFluxo:
+        return 1;
+      default:
+        break;
+    }
+    if (sala.totalFiltros == 0) return pontosConfigurados > 0 ? pontosConfigurados : 1;
+    switch (tipo) {
       case TipoEnsaio.velocidadeFluxo:
-        final pontosPorFiltro = pontosConfigurados > 0 ? pontosConfigurados : 1;
-        return (sala.totalFiltros > 0 ? sala.totalFiltros : 1) * pontosPorFiltro;
+        return sala.totalFiltros * (pontosConfigurados > 0 ? pontosConfigurados : 1);
       case TipoEnsaio.contagemParticulas:
         if (pontosConfigurados > 0) return pontosConfigurados;
         return calcularPontosContagemParticulas(sala.area) ?? minimoUm;
@@ -65,24 +74,14 @@ class NormaCalculoService {
       case TipoEnsaio.luminosidade:
       case TipoEnsaio.paralelismoFluxo:
         return pontosConfigurados > 0 ? pontosConfigurados : 1;
-      case TipoEnsaio.recuperacaoParticulas:
-      case TipoEnsaio.quedaEnergia:
-        return 3; // inicial / gerada / final
-      case TipoEnsaio.visualizacaoFluxo:
-        return 1;
-      case TipoEnsaio.estanqueidade:
-      case TipoEnsaio.pressao:
-      case TipoEnsaio.integridadeFiltros:
-      case TipoEnsaio.vazaoInsuflacao:
-      case TipoEnsaio.perdaCargaFiltros:
+      default:
         return minimoUm;
     }
   }
 
-  int pontosExigidosParaExecucao(SalaModel sala, TipoEnsaio tipo) {
-    final pontos = pontosExigidos(sala, tipo);
-    return tipo == TipoEnsaio.contagemParticulas ? pontos * 2 : pontos;
-  }
+  /// Pontos a registrar em campo: Contagem e Ruído repetem os pontos em cada estado escolhido.
+  int pontosExigidosParaExecucao(SalaModel sala, TipoEnsaio tipo) =>
+      pontosExigidos(sala, tipo) * EstadosMedicao.daSala(sala, tipo).length;
 
   /// Filtro correspondente a cada ponto (null quando o ensaio não é por filtro).
   List<FiltroModel?> filtrosDosPontos(SalaModel sala, TipoEnsaio tipo) {

@@ -66,20 +66,46 @@ test("tabela de testes segue a ordem dos anexos e inclui visualização quando s
   assert.ok(posicao("Visualização do Fluxo de Ar") < posicao("VISUALIZAÇÃO DO FLUXO DE AR"));
 });
 
-test("contagem usa limite por estado da elaboração e cai no padrão do Grau C", () => {
+test("contagem usa o limite digitado na elaboração e cai no da IN 35 para a classificação", () => {
   const salas = [{
     id: "S1",
-    nome: "SALA",
-    area: 10,
-    grau: "c",
-    configEnsaios: { contagemParticulas: { criterioMax_repouso: "100000", criterioMax_operacao: "" } },
+    nome: "FLUXO LAMINAR 1",
+    configEnsaios: {
+      contagemParticulas: {
+        estado: "ambos",
+        classe_repouso: "Grau C",
+        classe_operacao: "Grau C",
+        criterioMax_repouso: "100000",
+        criterioMax_operacao: "",
+      },
+    },
   }];
   const saida = placeholdersDeResultados({ pontosLeitura: [], resultadosEnsaios: [], salas });
   const [repouso, operacao] = saida.contagemLinhas;
   assert.equal(repouso.criterio05, "100000");
-  assert.equal(repouso.criterio5, "2900");
+  assert.equal(repouso.criterio5, "2930");
   assert.equal(operacao.criterio05, "3520000");
-  assert.equal(operacao.criterio5, "29000");
+  assert.equal(operacao.criterio5, "29300");
+});
+
+test("contagem só em operação gera uma linha e usa a classe ISO escolhida", () => {
+  const salas = [{
+    id: "S1",
+    nome: "FLUXO LAMINAR 1",
+    configEnsaios: { contagemParticulas: { estado: "operacao", classe_operacao: "ISO 5" } },
+  }];
+  const saida = placeholdersDeResultados({
+    pontosLeitura: [
+      { ensaioTipo: "contagemParticulas", numeroPonto: 1, estado: "operacao", valor05um: "1000", valor5um: "40", salaId: "S1" },
+    ],
+    salas,
+  });
+  assert.deepEqual(saida.contagemLinhas.map((linha) => [linha.classe, linha.criterio05, linha.criterio5]), [
+    ["ISO 5 (Operação)", "3520", "-"],
+  ]);
+  assert.equal(saida.grau_contagem, "ISO 5");
+  assert.equal(saida.resultado_cont_op, "Conforme");
+  assert.equal(saida.resultado_cont_rep, "-");
 });
 
 test("pesagem mostra paralelismo com resultado mesmo sem ensaio selecionado", () => {
@@ -388,9 +414,38 @@ test("avaliação da Pesagem gera uma linha por unidade de filtro com perda e re
     salas: [{ filtros: [{ tipo: "H14", quantidade: 2, modelo: "M-1", dimensoes: "1250 x 730" }] }],
   });
   assert.deepEqual(dados.avaliacaoFiltros, [
-    { tipo: "H14", modelo: "M-1", dimensoes: "1250 x 730", quantidade: "1", criterio: "\u2264 500", perda: "120", resultado: "Conforme" },
-    { tipo: "H14", modelo: "M-1", dimensoes: "1250 x 730", quantidade: "1", criterio: "\u2264 500", perda: "600", resultado: "N\u00e3o conforme" },
+    { filtro: "H14", tipo: "H14", modelo: "M-1", dimensoes: "1250 x 730", quantidade: "1", criterio: "\u2264 500", perda: "120", resultado: "Conforme" },
+    { filtro: "H14", tipo: "H14", modelo: "M-1", dimensoes: "1250 x 730", quantidade: "1", criterio: "\u2264 500", perda: "600", resultado: "N\u00e3o conforme" },
   ]);
+});
+
+test("equipamento sem filtros cadastrados usa o filtro único informado em cada ensaio", () => {
+  const dados = placeholdersDeResultados({
+    pontosLeitura: [
+      { ensaioTipo: "avaliacaoFiltragem", numeroPonto: 1, valor05um: "120" },
+      { ensaioTipo: "avaliacaoFiltragem", numeroPonto: 2, valor05um: "130" },
+      { ensaioTipo: "velocidadeFluxo", numeroPonto: 1, valor05um: "0.46" },
+      { ensaioTipo: "velocidadeFluxo", numeroPonto: 2, valor05um: "0.46" },
+      { ensaioTipo: "velocidadeFluxo", numeroPonto: 3, valor05um: "0.46" },
+    ],
+    salas: [{
+      id: "S1",
+      nome: "PESAGEM 1",
+      filtros: [],
+      configEnsaios: {
+        avaliacaoFiltragem: { pontos: "2", nomeFiltro: "HEPA H14", dimensoesFiltro: "1250 x 730" },
+        velocidadeFluxo: { pontos: "3", nomeFiltro: "HEPA H14", dimensoesFiltro: "1250 x 730" },
+      },
+    }],
+  });
+  assert.deepEqual(dados.avaliacaoFiltros.map((linha) => [linha.filtro, linha.dimensoes, linha.perda]), [
+    ["HEPA H14", "1250 x 730", "120"],
+    ["HEPA H14", "1250 x 730", "130"],
+  ]);
+  assert.equal(dados.velocidadeFiltros.length, 1);
+  assert.equal(dados.velocidadeFiltros[0].filtro, "HEPA H14");
+  assert.equal(dados.velocidadeFiltros[0].pontos.length, 3);
+  assert.equal(dados.velocidadeFiltros[0].area, "0,9125");
 });
 
 test("integridade da Pesagem lista cada filtro com sala e resultado", () => {
@@ -399,7 +454,7 @@ test("integridade da Pesagem lista cada filtro com sala e resultado", () => {
     salas: [{ nome: "Sala 210", filtros: [{ tipo: "H14", quantidade: 1, dimensoes: "1250 x 730" }] }],
   });
   assert.deepEqual(dados.integridadeFiltros, [
-    { sala: "Sala 210", numero: "1", dimensoes: "1250 x 730", concentracaoGerada: "-", criterio: "< 0,01%", valor: "0.005", resultado: "Conforme" },
+    { filtro: "H14", sala: "Sala 210", numero: "1", dimensoes: "1250 x 730", concentracaoGerada: "-", criterio: "< 0,01%", valor: "0.005", resultado: "Conforme" },
   ]);
 });
 
@@ -446,20 +501,23 @@ test("pontos da velocidade usam a localização digitada pelo elaborador", () =>
   assert.deepEqual(dados.velocidadeFiltros[0].pontos.map((p) => p.ponto), ["P1 (centro)", "P2 (borda)"]);
 });
 
-test("contagem da Pesagem separa repouso e operação com limites do Grau C", () => {
+const CONTAGEM_GRAU_C = { contagemParticulas: { estado: "ambos", classe_repouso: "Grau C", classe_operacao: "Grau C" } };
+
+test("contagem da Pesagem separa repouso e operação com limites do Grau C (IN 35)", () => {
   const dados = placeholdersDeResultados({
     pontosLeitura: [
       { ensaioTipo: "contagemParticulas", numeroPonto: 1, estado: "repouso", valor05um: "100", valor5um: "5", salaId: "S1" },
       { ensaioTipo: "contagemParticulas", numeroPonto: 1, estado: "operacao", valor05um: "4000000", valor5um: "30000", salaId: "S1" },
     ],
-    salas: [{ id: "S1", nome: "Sala 210", area: 0.79, grau: "C" }],
+    salas: [{ id: "S1", nome: "Sala 210", area: 0.79, configEnsaios: CONTAGEM_GRAU_C }],
   });
   assert.equal(dados.criterio_rep_05, "352000");
-  assert.equal(dados.criterio_op_5, "29000");
+  assert.equal(dados.criterio_rep_5, "2930");
+  assert.equal(dados.criterio_op_5, "29300");
   assert.equal(dados.resultado_cont_rep, "Conforme");
   assert.equal(dados.resultado_cont_op, "Não conforme");
   assert.equal(dados.area_contagem, "0,79");
-  assert.equal(dados.grau_contagem, "C");
+  assert.equal(dados.grau_contagem, "Grau C");
 });
 
 test("visualização da Pesagem usa fumaça e sentido padrão quando não configurados", () => {
@@ -475,13 +533,13 @@ test("contagem da Pesagem gera uma linha por sala e estado", () => {
       { ensaioTipo: "contagemParticulas", numeroPonto: 1, estado: "repouso", valor05um: "200", valor5um: "6", salaId: "S2" },
     ],
     salas: [
-      { id: "S1", nome: "Sala 1", maquina: "CABINE A", area: 0.79, grau: "C" },
-      { id: "S2", nome: "Sala 2", maquina: "CABINE B", area: 1.2, grau: "C" },
+      { id: "S1", nome: "Sala 1", maquina: "CABINE A", area: 0.79, configEnsaios: CONTAGEM_GRAU_C },
+      { id: "S2", nome: "Sala 2", maquina: "CABINE B", area: 1.2, configEnsaios: CONTAGEM_GRAU_C },
     ],
   });
   assert.equal(dados.contagemLinhas.length, 4);
   assert.deepEqual(dados.contagemLinhas[0], {
-    equipamento: "CABINE A", area: "0,79", classe: "C (Repouso)", criterio05: "352000", criterio5: "2900", media05: "100", media5: "5",
+    equipamento: "CABINE A", area: "0,79", classe: "Grau C (Repouso)", criterio05: "352000", criterio5: "2930", media05: "100", media5: "5",
   });
   assert.equal(dados.contagemLinhas[2].equipamento, "CABINE B");
   assert.equal(dados.contagemLinhas[2].media05, "200");

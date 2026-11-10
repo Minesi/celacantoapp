@@ -28,6 +28,23 @@ class SalaModel {
     this.configEnsaios = const {},
   });
 
+  SalaModel copyWith({
+    String? nome,
+    List<String>? handlingUnitIdsAdicionais,
+    Map<String, Map<String, dynamic>>? configEnsaios,
+  }) =>
+      SalaModel(
+        id: id,
+        nome: nome ?? this.nome,
+        area: area,
+        volume: volume,
+        grau: grau,
+        handlingUnitId: handlingUnitId,
+        handlingUnitIdsAdicionais: handlingUnitIdsAdicionais ?? this.handlingUnitIdsAdicionais,
+        filtros: filtros,
+        configEnsaios: configEnsaios ?? this.configEnsaios,
+      );
+
   List<String> get handlingUnitIds => [handlingUnitId, ...handlingUnitIdsAdicionais];
 
   bool atendidaPor(String handlingUnitIdMaquina) => handlingUnitIds.contains(handlingUnitIdMaquina);

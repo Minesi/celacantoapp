@@ -93,33 +93,6 @@ class RegrasPesagem {
     return concentracoes && parcial;
   }
 
-  /// Limites da Contagem para Grau C (anexo 7), em partículas por m³.
-  static Map<String, dynamic> limitesContagemGrauC({required bool operacao}) => operacao
-      ? const {'criterioMax': 3520000, 'criterioMax5um': 29000}
-      : const {'criterioMax': 352000, 'criterioMax5um': 2900};
-
-  /// Limites por estado: elaboração (por estado, depois geral) ou padrão; campos vazios usam o padrão.
-  static Map<String, dynamic> criteriosContagemPorEstado({
-    required String estado,
-    Map<String, dynamic> config = const {},
-    Map<String, dynamic> padrao = const {},
-  }) {
-    dynamic escolher(String campo) {
-      for (final chave in ['${campo}_$estado', campo]) {
-        final valor = config[chave];
-        if (valor != null && valor.toString().trim().isNotEmpty) return valor;
-      }
-      return padrao[campo];
-    }
-
-    final max05 = escolher('criterioMax');
-    final max5 = escolher('criterioMax5um');
-    return {
-      'criterioMax': ?max05,
-      'criterioMax5um': ?max5,
-    };
-  }
-
   static bool? integridadeConforme(List<double?> concentracoesPct) {
     if (concentracoesPct.isEmpty || concentracoesPct.contains(null)) return null;
     return concentracoesPct.every((valor) => valor! <= integridadeMaxPct);

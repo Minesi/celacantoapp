@@ -1,6 +1,9 @@
 // Reconstrói o relatório estruturado a partir dos dados autoritativos do Firestore.
 // Este módulo não acessa Firebase para permanecer determinístico e fácil de testar.
 
+const { estadosDoEnsaio, rotuloEstado } = require("./criterios_contagem");
+const { codigoSequencial } = require("./modelo_cliente");
+
 const PRE_REQUISITOS_ACESSO = [
   "Se for aplicável, seguir os procedimentos estabelecidos em relação ao acesso à sala (ou zona) limpa, inclusive aqueles relativos à paramentação;",
   "Os equipamentos e instrumentos a serem utilizados no teste devem ser limpos antes de ingressar em qualquer ambiente de sala (ou zona) limpa;",
@@ -412,22 +415,24 @@ function ehEnsaioPorFiltro(tipo) {
   return ["avaliacaoFiltragem", "velocidadeFluxo", "estanqueidade", "pressao", "integridadeFiltros", "vazaoInsuflacao", "perdaCargaFiltros"].includes(tipo);
 }
 
+// Espelho de NormaCalculoService.pontosExigidos (lib/norma_calculo_service.dart).
 function pontosExigidos(sala, tipo) {
   const minimoUm = totalFiltros(sala) > 0 ? totalFiltros(sala) : 1;
   const configuracao = sala && sala.configEnsaios && sala.configEnsaios[tipo] || {};
   const pontosConfigurados = Number.parseInt(texto(configuracao.pontos), 10) || 0;
-  if (tipo === "avaliacaoFiltragem") return minimoUm;
+  if (tipo === "recuperacaoParticulas" || tipo === "quedaEnergia") return 3;
+  if (tipo === "visualizacaoFluxo") return 1;
+  // Fora do HVAC (equipamento sem filtros cadastrados) vale a quantidade definida na elaboração.
+  if (totalFiltros(sala) === 0) return pontosConfigurados > 0 ? pontosConfigurados : 1;
   if (tipo === "velocidadeFluxo") return minimoUm * (pontosConfigurados > 0 ? pontosConfigurados : 1);
   if (["nivelRuido", "luminosidade", "paralelismoFluxo"].includes(tipo)) return pontosConfigurados > 0 ? pontosConfigurados : 1;
   if (tipo === "contagemParticulas") return pontosConfigurados > 0 ? pontosConfigurados : minimoUm;
-  if (tipo === "recuperacaoParticulas" || tipo === "quedaEnergia") return 3;
-  if (tipo === "visualizacaoFluxo") return 1;
   return minimoUm;
 }
 
+// Contagem e Ruído repetem os pontos em cada estado escolhido (repouso/operação).
 function pontosExigidosParaExecucao(sala, tipo) {
-  const pontos = pontosExigidos(sala, tipo);
-  return tipo === "contagemParticulas" ? pontos * 2 : pontos;
+  return pontosExigidos(sala, tipo) * estadosDoEnsaio(sala, tipo).length;
 }
 
 function rotulosDosPontos(sala, tipo) {
@@ -610,25 +615,28 @@ function construirDocumento({
       filtrosDaSala(sala).length ? filtrosDaSala(sala).map(descricaoFiltro).join("; ") : "-",
     ])
   );
+  const ehHvac = texto(documentoProjeto.tipoProjeto) === "HVAC";
   const tabelaResultados = (ensaio) => {
     const ehContagem = ensaio.tipo === "contagemParticulas";
     const criterio = TEXTOS.ensaios[ensaio.tipo] ? TEXTOS.ensaios[ensaio.tipo].criterioAceitacao : "-";
     const linhas = [];
+    let porEstado = false;
     for (const sala of salasDoEnsaio(ensaio)) {
       const rotulos = rotulosDosPontos(sala, ensaio.tipo);
       const grupo = pontos[`${texto(sala.id)}|${ensaio.tipo}`] || [];
-      const estados = ehContagem ? ["repouso", "operacao"] : [""];
-      for (const estado of estados) {
+      // Contagem e Ruído: só os estados escolhidos na elaboração.
+      for (const estado of estadosDoEnsaio(sala, ensaio.tipo)) {
+        if (estado) porEstado = true;
         for (let i = 0; i < rotulos.length; i++) {
           const ponto = grupo.find((item) =>
             numero(item.numeroPonto, Number.NaN) === i + 1
-            && (!ehContagem || texto(item.estado).toLowerCase() === estado)
+            && (!estado || texto(item.estado).toLowerCase() === estado)
           ) || null;
           const valor = texto(ponto && ponto.valor05um).trim();
           const valor5 = texto(ponto && ponto.valor5um).trim();
           linhas.push([
             texto(sala.nome),
-            ...(ehContagem ? [estado === "repouso" ? "Repouso" : "Operação"] : []),
+            ...(estado ? [rotuloEstado(estado)] : []),
             rotulos[i],
             valor || "—",
             ...(ehContagem ? [valor5 || "—"] : []),
@@ -638,7 +646,13 @@ function construirDocumento({
       }
     }
     return tabela(
-      ehContagem ? ["Sala", "Estado", "Ponto", "0,5 µm", "5,0 µm", "Critério de aceitação"] : ["Sala", "Ponto", "Valor encontrado", "Critério de aceitação"],
+      [
+        ehHvac ? "Sala" : "Equipamento",
+        ...(porEstado ? ["Estado"] : []),
+        "Ponto",
+        ...(ehContagem ? ["0,5 µm", "5,0 µm"] : ["Valor encontrado"]),
+        "Critério de aceitação",
+      ],
       linhas
     );
   };
@@ -650,7 +664,7 @@ function construirDocumento({
     ["Tipo de projeto", variaveis.TIPO_PROJETO],
     ["Nome / TAG do sistema", variaveis.SISTEMA],
     ["Área", variaveis.AREA],
-    ["Nº do relatório", texto(documentoProjeto.id)],
+    ["Nº do relatório", codigoSequencial(documentoProjeto)],
     ["Data de emissão", variaveis.DATA],
   ]));
   blocos.push(paragrafo(t(TEXTOS.notaConfidencialidade)));
@@ -759,21 +773,26 @@ function construirDocumento({
     if (texto(registro.fotoUrl)) blocos.push(imagem(texto(registro.fotoUrl), "Paralelismo do fluxo de ar"));
   }
 
-  secaoTitulo("Máquinas, Salas e Resultados dos Testes");
-  blocos.push(titulo("Máquinas e salas atendidas", 2));
-  if (!handlingUnits.length) blocos.push(paragrafo("Nenhuma máquina cadastrada."));
-  for (const maquina of handlingUnits) {
-    blocos.push(paragrafo(
-      Array.isArray(maquina.filtros) && maquina.filtros.length ? maquina.filtros.map(descricaoFiltro).join("; ") : "Sem filtros internos.",
-      `${texto(maquina.nome)} –`
-    ));
-    blocos.push(tabelaSalas(salas.filter((sala) => idsMaquinasDaSala(sala).includes(texto(maquina.id)))));
-  }
-  const idsMaquinas = new Set(handlingUnits.map((maquina) => texto(maquina.id)));
-  const orfas = salas.filter((sala) => !idsMaquinasDaSala(sala).some((id) => idsMaquinas.has(id)));
-  if (orfas.length) {
-    blocos.push(paragrafo("", "Salas sem máquina vinculada:"));
-    blocos.push(tabelaSalas(orfas));
+  if (ehHvac) {
+    secaoTitulo("Máquinas, Salas e Resultados dos Testes");
+    blocos.push(titulo("Máquinas e salas atendidas", 2));
+    if (!handlingUnits.length) blocos.push(paragrafo("Nenhuma máquina cadastrada."));
+    for (const maquina of handlingUnits) {
+      blocos.push(paragrafo(
+        Array.isArray(maquina.filtros) && maquina.filtros.length ? maquina.filtros.map(descricaoFiltro).join("; ") : "Sem filtros internos.",
+        `${texto(maquina.nome)} –`
+      ));
+      blocos.push(tabelaSalas(salas.filter((sala) => idsMaquinasDaSala(sala).includes(texto(maquina.id)))));
+    }
+    const idsMaquinas = new Set(handlingUnits.map((maquina) => texto(maquina.id)));
+    const orfas = salas.filter((sala) => !idsMaquinasDaSala(sala).some((id) => idsMaquinas.has(id)));
+    if (orfas.length) {
+      blocos.push(paragrafo("", "Salas sem máquina vinculada:"));
+      blocos.push(tabelaSalas(orfas));
+    }
+  } else {
+    // Fora do HVAC o projeto é um único equipamento, sem máquinas nem salas.
+    secaoTitulo("Equipamento e Resultados dos Testes");
   }
   ensaiosSelecionados.forEach((ensaio, indice) => {
     blocos.push(titulo(`TESTE ${indice + 1} – ${nomeEnsaio(ensaio.tipo).toUpperCase()}`, 2));

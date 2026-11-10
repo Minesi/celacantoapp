@@ -2,6 +2,7 @@
 // Mockup visual do relatório (não é o .docx real): usado no painel lateral da elaboração e na
 // revisão de resultados antes da aprovação.
 import 'package:flutter/material.dart';
+import 'criterios_contagem.dart';
 import 'ensaio_model.dart';
 import 'handling_unit_model.dart';
 import 'norma_calculo_service.dart';
@@ -37,6 +38,8 @@ class PreviewRelatorioWidget extends StatelessWidget {
     this.pontosPorChave,
   });
 
+  bool get _ehHvac => tipoProjeto == EnsaioModel.tipoHvac;
+
   static String _ou(String valor) => valor.trim().isEmpty ? '-' : valor;
 
   String _formatarData(DateTime d) =>
@@ -60,14 +63,19 @@ class PreviewRelatorioWidget extends StatelessWidget {
           const Divider(),
           _linha('Empresa', _ou(nomeEmpresa)),
           _linha('CNPJ', _ou(cnpjEmpresa)),
-          _linha('Sistema', _ou(sistemaNome)),
+          _linha(_ehHvac ? 'Sistema' : 'Equipamento', _ou(sistemaNome)),
           _linha('Área', _ou(area)),
           _linha('Data', dataHora == null ? '-' : _formatarData(dataHora!)),
           const SizedBox(height: 16),
-          _titulo('1. Máquinas e salas atendidas'),
-          if (handlingUnits.isEmpty) _vazio('Nenhuma máquina cadastrada.'),
-          ...handlingUnits.map(_buildMaquina),
-          ..._buildSalasSemMaquina(),
+          if (_ehHvac) ...[
+            _titulo('1. Máquinas e salas atendidas'),
+            if (handlingUnits.isEmpty) _vazio('Nenhuma máquina cadastrada.'),
+            ...handlingUnits.map(_buildMaquina),
+            ..._buildSalasSemMaquina(),
+          ] else ...[
+            _titulo('1. Equipamento'),
+            _linha('Identificação', _ou(sistemaNome)),
+          ],
           const SizedBox(height: 16),
           _titulo('2. Ensaios'),
           if (ensaios.isEmpty) _vazio('Nenhum ensaio selecionado.'),
@@ -159,21 +167,27 @@ class PreviewRelatorioWidget extends StatelessWidget {
     final resumo = resumosPorEnsaio[tipo.name] ?? '';
     final salasAplicaveis = salas.where((s) => ensaio.aplicavelGraus.contains(s.grau)).toList();
     final ehContagem = tipo == TipoEnsaio.contagemParticulas;
+    final porEstado = EstadosMedicao.aplicavel(tipo);
 
     final linhas = <List<String>>[];
     for (final sala in salasAplicaveis) {
       final rotulos = norma.rotulosDosPontos(sala, tipo);
       final pontos = pontosPorChave?['${sala.id}|${tipo.name}'] ?? const [];
-      for (var i = 0; i < rotulos.length; i++) {
-        final ponto = pontos.where((p) => p['numeroPonto'] == i + 1).firstOrNull;
-        final valor = ponto?['valor05um']?.toString() ?? '';
-        final valor5 = ponto?['valor5um']?.toString() ?? '';
-        linhas.add([
-          sala.nome,
-          rotulos[i],
-          valor.isEmpty ? '—' : valor,
-          if (ehContagem) valor5.isEmpty ? '—' : valor5,
-        ]);
+      for (final estado in EstadosMedicao.daSala(sala, tipo)) {
+        for (var i = 0; i < rotulos.length; i++) {
+          final ponto = pontos
+              .where((p) => p['numeroPonto'] == i + 1 && (!porEstado || p['estado']?.toString() == estado))
+              .firstOrNull;
+          final valor = ponto?['valor05um']?.toString() ?? '';
+          final valor5 = ponto?['valor5um']?.toString() ?? '';
+          linhas.add([
+            if (_ehHvac) sala.nome,
+            if (porEstado) EstadosMedicao.rotulo(estado),
+            rotulos[i],
+            valor.isEmpty ? '—' : valor,
+            if (ehContagem) valor5.isEmpty ? '—' : valor5,
+          ]);
+        }
       }
     }
 
@@ -190,7 +204,13 @@ class PreviewRelatorioWidget extends StatelessWidget {
             _vazio('Nenhuma sala aplicável a este ensaio.')
           else
             _tabela(
-              ['Sala', 'Ponto', ehContagem ? '0,5 µm' : 'Resultado', if (ehContagem) '5 µm'],
+              [
+                if (_ehHvac) 'Sala',
+                if (porEstado) 'Estado',
+                'Ponto',
+                ehContagem ? '0,5 µm' : 'Resultado',
+                if (ehContagem) '5 µm',
+              ],
               linhas,
             ),
         ],

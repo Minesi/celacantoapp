@@ -1,6 +1,7 @@
 // lib/relatorio/relatorio_documento.dart
 // Monta o relatório final como uma lista de blocos (título, parágrafo, lista, tabela, imagem).
 // Os mesmos blocos alimentam a revisão na tela e a geração do .docx na Cloud Function.
+import '../criterios_contagem.dart';
 import '../ensaio_model.dart';
 import '../norma_calculo_service.dart';
 import '../paralelismo_model.dart';
@@ -171,7 +172,7 @@ class RelatorioDocumentoBuilder {
         ['Tipo de projeto', _variaveis['TIPO_PROJETO']!],
         ['Nome / TAG do sistema', _variaveis['SISTEMA']!],
         ['Área', _variaveis['AREA']!],
-        ['Nº do relatório', _projeto.id],
+        ['Nº do relatório', codigoSequencial(_projeto.id, _projeto.cnpjEmpresa)],
         ['Data de emissão', _variaveis['DATA']!],
       ]))
       ..add(BlocoParagrafo(_t(TextosModeloRelatorio.notaConfidencialidade)));
@@ -365,7 +366,33 @@ class RelatorioDocumentoBuilder {
     }
   }
 
+  bool get _ehHvac => _projeto.tipoProjeto == EnsaioModel.tipoHvac;
+
   void _resultadosSelecionados() {
+    // Fora do HVAC o projeto é um único equipamento, sem máquinas nem salas.
+    if (_ehHvac) {
+      _maquinasESalas();
+    } else {
+      _secaoTitulo('Equipamento e Resultados dos Testes');
+    }
+
+    for (var i = 0; i < ensaiosSelecionados.length; i++) {
+      final ensaio = ensaiosSelecionados[i];
+      _blocos.add(BlocoTitulo('TESTE ${i + 1} – ${_nomeEnsaio(ensaio.tipo).toUpperCase()}', nivel: 2));
+      final instrumentos = [
+        for (final tipoFerramenta in ensaio.ferramentasNecessarias)
+          for (final inst in _projeto.ferramentasEscaneadas[tipoFerramenta] ?? const [])
+            [tipoFerramenta, _ou(inst.tag), _ou(inst.numeroCertificado), _ou(inst.validade)],
+      ];
+      if (instrumentos.isNotEmpty) {
+        _blocos.add(BlocoTabela(const ['Instrumento', 'TAG', 'Certificado', 'Validade'], instrumentos));
+      }
+      _blocos.add(_tabelaResultados(ensaio));
+      _blocos.add(BlocoParagrafo(situacao(progressoDoEnsaio(ensaio)), rotulo: 'Situação do teste:'));
+    }
+  }
+
+  void _maquinasESalas() {
     _secaoTitulo('Máquinas, Salas e Resultados dos Testes');
     _blocos.add(const BlocoTitulo('Máquinas e salas atendidas', nivel: 2));
     if (_projeto.handlingUnits.isEmpty) {
@@ -386,21 +413,6 @@ class RelatorioDocumentoBuilder {
         ..add(const BlocoParagrafo('', rotulo: 'Salas sem máquina vinculada:'))
         ..add(_tabelaSalas(orfas));
     }
-
-    for (var i = 0; i < ensaiosSelecionados.length; i++) {
-      final ensaio = ensaiosSelecionados[i];
-      _blocos.add(BlocoTitulo('TESTE ${i + 1} – ${_nomeEnsaio(ensaio.tipo).toUpperCase()}', nivel: 2));
-      final instrumentos = [
-        for (final tipoFerramenta in ensaio.ferramentasNecessarias)
-          for (final inst in _projeto.ferramentasEscaneadas[tipoFerramenta] ?? const [])
-            [tipoFerramenta, _ou(inst.tag), _ou(inst.numeroCertificado), _ou(inst.validade)],
-      ];
-      if (instrumentos.isNotEmpty) {
-        _blocos.add(BlocoTabela(const ['Instrumento', 'TAG', 'Certificado', 'Validade'], instrumentos));
-      }
-      _blocos.add(_tabelaResultados(ensaio));
-      _blocos.add(BlocoParagrafo(situacao(progressoDoEnsaio(ensaio)), rotulo: 'Situação do teste:'));
-    }
   }
 
   BlocoTabela _tabelaSalas(List<SalaModel> salas) => BlocoTabela(
@@ -418,23 +430,24 @@ class RelatorioDocumentoBuilder {
 
   BlocoTabela _tabelaResultados(EnsaioModel ensaio) {
     final ehContagem = ensaio.tipo == TipoEnsaio.contagemParticulas;
+    final porEstado = EstadosMedicao.aplicavel(ensaio.tipo);
     final criterio = TextosModeloRelatorio.ensaios[ensaio.tipo]?.criterioAceitacao ?? '-';
     final linhas = <List<String>>[];
     for (final sala in _salasDoEnsaio(ensaio)) {
       final rotulos = norma.rotulosDosPontos(sala, ensaio.tipo);
       final pontos = dados.pontosPorChave['${sala.id}|${ensaio.tipo.name}'] ?? const [];
-      final estados = ehContagem ? const ['repouso', 'operacao'] : const [''];
-      for (final estado in estados) {
+      // Contagem e Ruído: só os estados escolhidos na elaboração.
+      for (final estado in EstadosMedicao.daSala(sala, ensaio.tipo)) {
         for (var i = 0; i < rotulos.length; i++) {
           final ponto = pontos.where((p) {
             final mesmoNumero = p['numeroPonto'] == i + 1;
-            return mesmoNumero && (!ehContagem || p['estado']?.toString() == estado);
+            return mesmoNumero && (!porEstado || p['estado']?.toString() == estado);
           }).firstOrNull;
           final valor = (ponto?['valor05um']?.toString() ?? '').trim();
           final valor5 = (ponto?['valor5um']?.toString() ?? '').trim();
           linhas.add([
             sala.nome,
-            if (ehContagem) estado == 'repouso' ? 'Repouso' : 'Operação',
+            if (porEstado) EstadosMedicao.rotulo(estado),
             rotulos[i],
             valor.isEmpty ? '—' : valor,
             if (ehContagem) valor5.isEmpty ? '—' : valor5,
@@ -443,10 +456,15 @@ class RelatorioDocumentoBuilder {
         }
       }
     }
+    final local = _ehHvac ? 'Sala' : 'Equipamento';
     return BlocoTabela(
-      ehContagem
-          ? const ['Sala', 'Estado', 'Ponto', '0,5 µm', '5,0 µm', 'Critério de aceitação']
-          : const ['Sala', 'Ponto', 'Valor encontrado', 'Critério de aceitação'],
+      [
+        local,
+        if (porEstado) 'Estado',
+        'Ponto',
+        if (ehContagem) ...['0,5 µm', '5,0 µm'] else 'Valor encontrado',
+        'Critério de aceitação',
+      ],
       linhas,
     );
   }
@@ -494,4 +512,16 @@ class RelatorioDocumentoBuilder {
         rotulo: 'Conclusão geral da qualificação de Desempenho:',
       ));
   }
+}
+
+/// Código sequencial do relatório (mesmo formato de functions/modelo_cliente.js):
+/// CNPJ (só dígitos) + data e hora de criação no horário de Brasília, ex.: 12345678000199-20261108-1430.
+String codigoSequencial(String projetoId, String cnpjEmpresa) {
+  final cnpj = cnpjEmpresa.replaceAll(RegExp(r'\D'), '');
+  final milissegundos = int.tryParse(RegExp(r'^PRJ-(\d+)$').firstMatch(projetoId)?.group(1) ?? '');
+  if (cnpj.isEmpty || milissegundos == null) return projetoId;
+  // Brasília é UTC-3 o ano todo desde 2019.
+  final d = DateTime.fromMillisecondsSinceEpoch(milissegundos, isUtc: true).subtract(const Duration(hours: 3));
+  String doisDigitos(int valor) => valor.toString().padLeft(2, '0');
+  return '$cnpj-${d.year}${doisDigitos(d.month)}${doisDigitos(d.day)}-${doisDigitos(d.hour)}${doisDigitos(d.minute)}';
 }

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'calculos_pesagem.dart';
 import 'captura_ocr_page.dart';
+import 'criterios_contagem.dart';
 import 'ensaio_evidencia_policy.dart';
 import 'ensaio_model.dart';
 import 'execucao_database.dart';
@@ -29,8 +30,6 @@ typedef EnviadorEvidencia =
       required String caminhoArquivo,
       required String caminhoStorage,
     });
-
-const _estadosContagem = ['repouso', 'operacao'];
 
 const _verificacoesVisualizacaoPesagem = [
   '1 - O sentido do fluxo de ar é para o interior da cabine',
@@ -100,7 +99,9 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
   late TextEditingController _concentracaoController;
   late TextEditingController _vazaoCriterioController;
   bool? _conforme;
-  String _estadoContagem = 'repouso';
+  // Estados escolhidos na elaboração (Contagem e Ruído); demais ensaios usam um único estado.
+  late final List<String> _estadosContagem = EstadosMedicao.daSala(widget.sala, widget.ensaio.tipo);
+  late String _estadoContagem = _estadosContagem.first;
   String? _fotoEvidenciaUrl;
   bool _salvando = false;
   bool _enviandoFoto = false;
@@ -111,8 +112,8 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
   late List<TextEditingController> _controllersDistancias;
 
   bool get _ehContagemParticulas => widget.ensaio.tipo == TipoEnsaio.contagemParticulas;
-  bool get _ehRuidoPesagem => _ehPesagem && widget.ensaio.tipo == TipoEnsaio.nivelRuido;
-  bool get _ehDuploEstado => _ehContagemParticulas || _ehRuidoPesagem;
+  bool get _ehRuido => widget.ensaio.tipo == TipoEnsaio.nivelRuido;
+  bool get _ehDuploEstado => EstadosMedicao.aplicavel(widget.ensaio.tipo);
   bool get _exigeFotoEvidencia => ensaioExigeFotoEvidencia(widget.ensaio.tipo);
   bool get _ehRecuperacaoOuEnergia =>
       widget.ensaio.tipo == TipoEnsaio.recuperacaoParticulas || widget.ensaio.tipo == TipoEnsaio.quedaEnergia;
@@ -248,7 +249,8 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
 
   String _rotuloDoIndice(int index) => widget.rotulos[index];
 
-  String _normalizarEstado(dynamic estado) => _estadosContagem.contains(estado?.toString()) ? estado.toString() : 'repouso';
+  String _normalizarEstado(dynamic estado) =>
+      _estadosContagem.contains(estado?.toString()) ? estado.toString() : _estadosContagem.first;
 
   void _selecionarEstadoContagem(String? estado) {
     if (!_ehDuploEstado || estado == null || !_estadosContagem.contains(estado)) return;
@@ -356,13 +358,10 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
 
   Map<String, dynamic> _configuracaoPorEstado(String estado) {
     final base = widget.sala.configEnsaios[widget.ensaio.tipo.name] ?? const <String, dynamic>{};
-    if (!_ehPesagem) return base;
-    if (_ehRuidoPesagem) return {...RegrasPesagem.limiteRuidoPesagem, ...base};
+    if (_ehRuido) return _ehPesagem ? {...RegrasPesagem.limiteRuidoPesagem, ...base} : base;
     if (_ehContagemParticulas) {
-      final padrao = widget.sala.grau == GrauSala.c
-          ? RegrasPesagem.limitesContagemGrauC(operacao: estado == 'operacao')
-          : const <String, dynamic>{};
-      return {...base, ...RegrasPesagem.criteriosContagemPorEstado(estado: estado, config: base, padrao: padrao)};
+      final semLimiteGeral = Map<String, dynamic>.of(base)..remove('criterioMax')..remove('criterioMax5um');
+      return {...semLimiteGeral, ...ClassificacaoContagem.criteriosDoEstado(widget.sala, estado)};
     }
     return base;
   }
@@ -500,6 +499,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
       'concentracao': _concentracaoController.text.trim(),
       'vazaoCriterio': _vazaoCriterioController.text.trim(),
       'estado': _estadoContagem,
+      if (_ehDuploEstado) 'estados': _estadosContagem,
     };
     final valores = _controllersPrincipais
         .map((controller) => double.tryParse(controller.text.trim().replaceAll(',', '.')))
@@ -548,7 +548,8 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
     for (var i = 0; i < _controllersPrincipais.length; i++) {
       final velocidade = RegrasPesagem.numero(_controllersPrincipais[i].text);
       if (velocidade == null) continue;
-      final chave = (i < widget.filtroIds.length ? widget.filtroIds[i] : null) ?? 'ponto-$i';
+      // Sem filtros cadastrados (fora do HVAC) todos os pontos pertencem ao único filtro do ensaio.
+      final chave = (i < widget.filtroIds.length ? widget.filtroIds[i] : null) ?? 'filtro-unico';
       velocidadesPorFiltro.putIfAbsent(chave, () => []).add(velocidade);
       dimensoesPorFiltro[chave] = i < widget.dimensoesPorPonto.length ? widget.dimensoesPorPonto[i] : '';
     }
@@ -764,18 +765,22 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(labelText: 'Concentração'),
               ),
-            if (_ehDuploEstado) ...[
+            if (_ehDuploEstado && _estadosContagem.length > 1) ...[
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 initialValue: _estadoContagem,
                 decoration: const InputDecoration(labelText: 'Estado da medição'),
-                items: const [
-                  DropdownMenuItem(value: 'repouso', child: Text('Repouso')),
-                  DropdownMenuItem(value: 'operacao', child: Text('Operação')),
+                items: [
+                  for (final estado in _estadosContagem)
+                    DropdownMenuItem(value: estado, child: Text(EstadosMedicao.rotulo(estado))),
                 ],
                 onChanged: _selecionarEstadoContagem,
               ),
-            ],
+            ] else if (_ehDuploEstado)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text('Estado da medição: ${EstadosMedicao.rotulo(_estadoContagem)}'),
+              ),
             if (widget.ensaio.tipo == TipoEnsaio.vazaoInsuflacao || widget.ensaio.tipo == TipoEnsaio.perdaCargaFiltros)
               TextField(
                 controller: _vazaoCriterioController,

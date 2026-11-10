@@ -218,12 +218,10 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
     });
   }
 
-  int _pontosExigidos(SalaModel sala, TipoEnsaio tipo) {
-    final base = _normaCalculoService.pontosExigidosParaExecucao(sala, tipo);
-    final ruidoEmDoisEstados = tipo == TipoEnsaio.nivelRuido &&
-        _projetoSelecionado?['tipoProjeto']?.toString() == EnsaioModel.tipoPesagem;
-    return ruidoEmDoisEstados ? base * 2 : base;
-  }
+  int _pontosExigidos(SalaModel sala, TipoEnsaio tipo) =>
+      _normaCalculoService.pontosExigidosParaExecucao(sala, tipo);
+
+  bool get _ehHvac => _projetoSelecionado?['tipoProjeto']?.toString() == EnsaioModel.tipoHvac;
 
   bool _ensaioCompleto(SalaModel sala, TipoEnsaio tipo) {
     final chave = '${sala.id}|${tipo.name}';
@@ -286,7 +284,11 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
           ensaio: ensaio,
           dominio: _dominio,
           tipoProjeto: _projetoSelecionado!['tipoProjeto']?.toString() ?? '',
-          dimensoesPorPonto: _normaCalculoService.filtrosDosPontos(sala, tipo).map((f) => f?.dimensoes ?? '').toList(),
+          // Fora do HVAC não há filtros cadastrados: as dimensões vêm do ensaio (um filtro por ensaio).
+          dimensoesPorPonto: _normaCalculoService
+              .filtrosDosPontos(sala, tipo)
+              .map((f) => f?.dimensoes ?? (sala.configEnsaios[tipo.name]?['dimensoesFiltro']?.toString() ?? ''))
+              .toList(),
           rotulos: _normaCalculoService.rotulosDosPontos(sala, tipo),
           filtroIds: _normaCalculoService
               .filtrosDosPontos(sala, tipo)
@@ -786,13 +788,14 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${sala.nome} — Grau ${sala.grau.name.toUpperCase()}',
+              _ehHvac ? '${sala.nome} — Grau ${sala.grau.name.toUpperCase()}' : sala.nome,
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
             ),
-            Text(
-              '${sala.area} m² · ${sala.volume} m³ · Filtros: $filtros',
-              style: TextStyle(color: Colors.grey[600]),
-            ),
+            if (_ehHvac)
+              Text(
+                '${sala.area} m² · ${sala.volume} m³ · Filtros: $filtros',
+                style: TextStyle(color: Colors.grey[600]),
+              ),
             if (maquinasAdicionais.isNotEmpty)
               Text(
                 'Também atendida por: ${maquinasAdicionais.join(', ')}',
@@ -891,7 +894,7 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
               .map(_buildCardSala),
         ],
         if (salasSemMaquina.isNotEmpty) ...[
-          cabecalho('Salas sem máquina vinculada'),
+          cabecalho(_ehHvac ? 'Salas sem máquina vinculada' : 'Equipamento'),
           ...salasSemMaquina.map(_buildCardSala),
         ],
       ],

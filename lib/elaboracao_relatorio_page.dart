@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'auth_service.dart';
 import 'database_helper.dart';
+import 'criterios_contagem.dart';
 import 'empresa_model.dart';
 import 'empresa_service.dart';
 import 'ensaio_model.dart';
@@ -18,7 +19,6 @@ import 'history_entry_model.dart';
 import 'preview_relatorio_widget.dart';
 import 'projeto_model.dart';
 import 'projeto_service.dart';
-import 'regras_pesagem.dart';
 import 'sala_model.dart';
 import 'sistema_model.dart';
 import 'sistema_service.dart';
@@ -224,11 +224,11 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
       context: context,
       builder: (context) {
         return AlertDialog(
-          title: const Text('Novo Sistema'),
+          title: const Text('Nova identificação de equipamento / sistema'),
           content: TextField(
             controller: nomeController,
             textCapitalization: TextCapitalization.characters,
-            decoration: const InputDecoration(hintText: 'Ex: HDA04', prefixIcon: Icon(Icons.dns_outlined)),
+            decoration: const InputDecoration(hintText: 'Ex.: Fluxo Laminar 1', prefixIcon: Icon(Icons.dns_outlined)),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancelar')),
@@ -538,175 +538,268 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
     return quantidades;
   }
 
-  void _atualizarConfiguracaoEnsaio(SalaModel sala, TipoEnsaio tipo, String campo, dynamic valor) {
-    final configuracao = <String, dynamic>{
-      ...?sala.configEnsaios[tipo.name],
-      campo: valor,
-    };
+  bool get _ehHvac => _tipoProjetoSelecionado == EnsaioModel.tipoHvac;
+
+  // Fora do HVAC o projeto é um único equipamento: um ambiente interno (sem máquina, sala ou
+  // filtros) guarda a configuração dos ensaios e recebe o nome do equipamento ao salvar.
+  SalaModel _novoEquipamento() => SalaModel(
+        id: 'SALA-${DateTime.now().microsecondsSinceEpoch}',
+        nome: '',
+        area: 0,
+        volume: 0,
+        grau: GrauSala.d,
+      );
+
+  void _alterarTipoProjeto(String? tipo) {
+    final eraHvac = _ehHvac;
+    _tipoProjetoSelecionado = tipo;
+    final aplicaveis = EnsaioModel.catalogoDoTipo(tipo).map((e) => e.tipo).toSet();
+    _ensaiosSelecionados.retainWhere(aplicaveis.contains);
+    if (_ehHvac) {
+      if (!eraHvac) _salas.clear();
+    } else {
+      _handlingUnits.clear();
+      if (eraHvac || _salas.isEmpty) {
+        _salas
+          ..clear()
+          ..add(_novoEquipamento());
+      }
+    }
+  }
+
+  void _atualizarConfiguracao(SalaModel sala, TipoEnsaio tipo, Map<String, dynamic> campos) {
     final indice = _salas.indexWhere((item) => item.id == sala.id);
     if (indice < 0) return;
+    final atual = _salas[indice];
     setState(() {
-      _salas[indice] = SalaModel(
-        id: sala.id,
-        nome: sala.nome,
-        area: sala.area,
-        volume: sala.volume,
-        grau: sala.grau,
-        handlingUnitId: sala.handlingUnitId,
-        handlingUnitIdsAdicionais: sala.handlingUnitIdsAdicionais,
-        filtros: sala.filtros,
-        configEnsaios: {
-          ...sala.configEnsaios,
-          tipo.name: configuracao,
-        },
-      );
+      _salas[indice] = atual.copyWith(configEnsaios: {
+        ...atual.configEnsaios,
+        tipo.name: {...?atual.configEnsaios[tipo.name], ...campos},
+      });
     });
   }
 
-  List<Widget> _camposPesagemDaSala(SalaModel sala) {
-    if (_tipoProjetoSelecionado != EnsaioModel.tipoPesagem) return const [];
-    final campos = <Widget>[];
-    if (_ensaiosSelecionados.contains(TipoEnsaio.visualizacaoFluxo)) {
-      final visual = sala.configEnsaios[TipoEnsaio.visualizacaoFluxo.name] ?? const <String, dynamic>{};
-      campos.add(Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: TextFormField(
-                initialValue: visual['tipoFumaca']?.toString() ?? 'Glicerina',
-                decoration: const InputDecoration(labelText: 'Tipo de fumaça', isDense: true),
-                onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, TipoEnsaio.visualizacaoFluxo, 'tipoFumaca', valor),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: TextFormField(
-                initialValue: visual['sentidoFluxo']?.toString() ?? 'Unidirecional',
-                decoration: const InputDecoration(labelText: 'Sentido do fluxo', isDense: true),
-                onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, TipoEnsaio.visualizacaoFluxo, 'sentidoFluxo', valor),
-              ),
-            ),
-          ],
+  void _atualizarConfiguracaoEnsaio(SalaModel sala, TipoEnsaio tipo, String campo, dynamic valor) =>
+      _atualizarConfiguracao(sala, tipo, {campo: valor});
+
+  static const Set<TipoEnsaio> _ensaiosComFiltro = {
+    TipoEnsaio.avaliacaoFiltragem,
+    TipoEnsaio.velocidadeFluxo,
+    TipoEnsaio.integridadeFiltros,
+  };
+
+  /// Ensaios cuja quantidade de pontos é definida na elaboração (sem máximo).
+  bool _exigePontos(TipoEnsaio tipo) => switch (tipo) {
+        TipoEnsaio.recuperacaoParticulas || TipoEnsaio.quedaEnergia || TipoEnsaio.visualizacaoFluxo => false,
+        TipoEnsaio.velocidadeFluxo ||
+        TipoEnsaio.nivelRuido ||
+        TipoEnsaio.luminosidade ||
+        TipoEnsaio.paralelismoFluxo ||
+        TipoEnsaio.contagemParticulas =>
+          true,
+        // No HVAC os demais ensaios têm um ponto por filtro cadastrado na sala.
+        _ => !_ehHvac,
+      };
+
+  String _nomeEnsaio(TipoEnsaio tipo) => EnsaioModel.catalogoPadrao().firstWhere((e) => e.tipo == tipo).nome;
+
+  Widget _campoTexto({
+    required String chave,
+    required String rotulo,
+    required String? valorInicial,
+    required ValueChanged<String> onChanged,
+    double largura = 160,
+    bool numerico = false,
+    String? dica,
+  }) =>
+      SizedBox(
+        width: largura,
+        child: TextFormField(
+          key: ValueKey(chave),
+          initialValue: valorInicial ?? '',
+          keyboardType: numerico ? const TextInputType.numberWithOptions(decimal: true) : null,
+          decoration: InputDecoration(labelText: rotulo, hintText: dica, isDense: true),
+          onChanged: onChanged,
         ),
-      ));
-    }
-    if (_ensaiosSelecionados.contains(TipoEnsaio.contagemParticulas)) {
-      final contagem = sala.configEnsaios[TipoEnsaio.contagemParticulas.name] ?? const <String, dynamic>{};
-      for (final estado in const ['repouso', 'operacao']) {
-        final rotuloEstado = estado == 'repouso' ? 'Repouso' : 'Operação';
-        final padrao = RegrasPesagem.limitesContagemGrauC(operacao: estado == 'operacao');
-        for (final campo in const ['criterioMax', 'criterioMax5um']) {
-          final chave = '${campo}_$estado';
-          final rotuloParticula = campo == 'criterioMax' ? '0,5 µm' : '5 µm';
-          campos.add(Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: TextFormField(
-              initialValue: contagem[chave]?.toString() ?? (sala.grau == GrauSala.c ? padrao[campo].toString() : ''),
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(labelText: 'Limite $rotuloEstado — $rotuloParticula (part./m³)', isDense: true),
-              onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, TipoEnsaio.contagemParticulas, chave, valor),
+      );
+
+  List<Widget> _camposVisualizacaoPesagem(SalaModel sala) {
+    if (_tipoProjetoSelecionado != EnsaioModel.tipoPesagem) return const [];
+    final visual = sala.configEnsaios[TipoEnsaio.visualizacaoFluxo.name] ?? const <String, dynamic>{};
+    return [
+      _campoTexto(
+        chave: '${sala.id}-tipoFumaca',
+        rotulo: 'Tipo de fumaça',
+        valorInicial: visual['tipoFumaca']?.toString() ?? 'Glicerina',
+        onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, TipoEnsaio.visualizacaoFluxo, 'tipoFumaca', valor),
+      ),
+      _campoTexto(
+        chave: '${sala.id}-sentidoFluxo',
+        rotulo: 'Sentido do fluxo',
+        valorInicial: visual['sentidoFluxo']?.toString() ?? 'Unidirecional',
+        onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, TipoEnsaio.visualizacaoFluxo, 'sentidoFluxo', valor),
+      ),
+    ];
+  }
+
+  /// Classificação (Grau IN 35 ou ISO) e limites de 0,5/5 µm para cada estado escolhido.
+  List<Widget> _camposContagem(SalaModel sala, Map<String, dynamic> configuracao) {
+    if (configuracao['estado'] == null) return const [];
+    const tipo = TipoEnsaio.contagemParticulas;
+    return [
+      for (final estado in EstadosMedicao.doConfig(configuracao))
+        Builder(builder: (_) {
+          final classe = ClassificacaoContagem.doEstado(sala, estado);
+          final limites = ClassificacaoContagem.criteriosDoEstado(sala, estado);
+          final rotuloEstado = EstadosMedicao.rotulo(estado);
+          return Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SizedBox(
+                  width: 190,
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey('${sala.id}-classe-$estado'),
+                    initialValue: ClassificacaoContagem.opcoes.contains(classe) ? classe : null,
+                    decoration: InputDecoration(labelText: 'Classificação ($rotuloEstado)', isDense: true),
+                    items: ClassificacaoContagem.opcoes
+                        .map((opcao) => DropdownMenuItem(value: opcao, child: Text(opcao)))
+                        .toList(),
+                    onChanged: (opcao) {
+                      final norma = ClassificacaoContagem.limites(opcao, estado);
+                      _atualizarConfiguracao(sala, tipo, {
+                        'classe_$estado': opcao,
+                        'criterioMax_$estado': norma['criterioMax']?.toString() ?? '',
+                        'criterioMax5um_$estado': norma['criterioMax5um']?.toString() ?? '',
+                      });
+                    },
+                  ),
+                ),
+                for (final (campo, particula) in const [('criterioMax', '0,5 µm'), ('criterioMax5um', '5 µm')])
+                  _campoTexto(
+                    // A chave muda com a classificação para recarregar o limite sugerido.
+                    chave: '${sala.id}-$campo-$estado-$classe',
+                    rotulo: 'Limite $particula (part./m³)',
+                    valorInicial: limites[campo]?.toString(),
+                    numerico: true,
+                    largura: 170,
+                    // Só dígitos: "352.000" digitado com separador de milhar vira 352000.
+                    onChanged: (valor) => _atualizarConfiguracaoEnsaio(
+                        sala, tipo, '${campo}_$estado', valor.replaceAll(RegExp(r'\D'), '')),
+                  ),
+              ],
             ),
-          ));
-        }
-      }
-    }
-    return campos;
+          );
+        }),
+    ];
+  }
+
+  Widget _configuracaoDoEnsaio(SalaModel sala, TipoEnsaio tipo) {
+    final configuracao = sala.configEnsaios[tipo.name] ?? const <String, dynamic>{};
+    final campos = <Widget>[
+      if (_exigePontos(tipo))
+        _campoTexto(
+          chave: '${sala.id}-${tipo.name}-pontos',
+          rotulo: tipo == TipoEnsaio.velocidadeFluxo && _ehHvac ? 'Pontos/filtro' : 'Pontos',
+          valorInicial: configuracao['pontos']?.toString(),
+          numerico: true,
+          largura: 90,
+          onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'pontos', valor),
+        ),
+      if (!_ehHvac && _ensaiosComFiltro.contains(tipo)) ...[
+        _campoTexto(
+          chave: '${sala.id}-${tipo.name}-nomeFiltro',
+          rotulo: 'Filtro',
+          dica: 'Ex.: HEPA H14',
+          valorInicial: configuracao['nomeFiltro']?.toString(),
+          largura: 180,
+          onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'nomeFiltro', valor),
+        ),
+        _campoTexto(
+          chave: '${sala.id}-${tipo.name}-dimensoesFiltro',
+          rotulo: 'Dimensões do filtro (mm)',
+          dica: '610x610x69',
+          valorInicial: configuracao['dimensoesFiltro']?.toString(),
+          largura: 180,
+          onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'dimensoesFiltro', valor),
+        ),
+      ],
+      if (tipo == TipoEnsaio.velocidadeFluxo) ...[
+        _campoTexto(
+          chave: '${sala.id}-mediaEsperada',
+          rotulo: 'Média esperada (m/s)',
+          valorInicial: configuracao['mediaEsperada']?.toString(),
+          numerico: true,
+          onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'mediaEsperada', valor),
+        ),
+        _campoTexto(
+          chave: '${sala.id}-localizacoes',
+          rotulo: 'Localização dos pontos (separe por vírgula)',
+          valorInicial: configuracao['localizacoes']?.toString(),
+          largura: 320,
+          onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'localizacoes', valor),
+        ),
+      ],
+      if (EstadosMedicao.aplicavel(tipo))
+        SizedBox(
+          width: 200,
+          child: DropdownButtonFormField<String>(
+            key: ValueKey('${sala.id}-${tipo.name}-estado'),
+            initialValue: configuracao['estado']?.toString(),
+            hint: const Text('Selecione'),
+            decoration: const InputDecoration(labelText: 'Estado', isDense: true),
+            items: EstadosMedicao.opcoes.entries
+                .map((opcao) => DropdownMenuItem(value: opcao.key, child: Text(opcao.value)))
+                .toList(),
+            onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'estado', valor),
+          ),
+        ),
+      if (tipo != TipoEnsaio.contagemParticulas)
+        _campoTexto(
+          chave: '${sala.id}-${tipo.name}-criterio',
+          rotulo: 'Critério',
+          valorInicial: configuracao['criterio']?.toString(),
+          largura: 220,
+          onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'criterio', valor),
+        ),
+      if (tipo == TipoEnsaio.visualizacaoFluxo) ..._camposVisualizacaoPesagem(sala),
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(_nomeEnsaio(tipo), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          Wrap(spacing: 8, runSpacing: 8, children: campos),
+          if (tipo == TipoEnsaio.contagemParticulas) ..._camposContagem(sala, configuracao),
+        ],
+      ),
+    );
   }
 
   Widget _configuracaoEnsaiosDasSalas() {
     if (_salas.isEmpty || _ensaiosSelecionados.isEmpty) return const SizedBox.shrink();
+    // Mesma ordem do catálogo (e do relatório), não a ordem em que foram marcados.
+    final ensaios = EnsaioModel.catalogoPadrao().map((e) => e.tipo).where(_ensaiosSelecionados.contains).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 8),
-        const Text('Configuração por sala', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        Text(_ehHvac ? 'Configuração por sala' : 'Configuração dos ensaios',
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
-        ..._salas.expand((sala) {
-          return [
-            Text(sala.nome, style: const TextStyle(fontWeight: FontWeight.w600)),
-            const SizedBox(height: 6),
-            ..._ensaiosSelecionados.map((tipo) {
-              final configuracao = sala.configEnsaios[tipo.name] ?? const <String, dynamic>{};
-              final ensaio = EnsaioModel.catalogoPadrao().firstWhere((item) => item.tipo == tipo);
-              final exigePontos = {
-                TipoEnsaio.velocidadeFluxo,
-                TipoEnsaio.nivelRuido,
-                TipoEnsaio.luminosidade,
-                TipoEnsaio.paralelismoFluxo,
-                TipoEnsaio.visualizacaoFluxo,
-              }.contains(tipo);
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      flex: 2,
-                      child: Text(ensaio.nome, style: const TextStyle(fontSize: 13)),
-                    ),
-                    if (exigePontos)
-                      Expanded(
-                        child: TextFormField(
-                          initialValue: configuracao['pontos']?.toString() ?? '',
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                            labelText: tipo == TipoEnsaio.velocidadeFluxo ? 'Pontos/filtro' : 'Pontos',
-                            isDense: true,
-                          ),
-                          onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'pontos', valor),
-                        ),
-                      ),
-                    if (tipo == TipoEnsaio.velocidadeFluxo)
-                      Expanded(
-                        child: TextFormField(
-                          initialValue: configuracao['mediaEsperada']?.toString() ?? '',
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          decoration: const InputDecoration(labelText: 'Média esperada (m/s)', isDense: true),
-                          onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'mediaEsperada', valor),
-                        ),
-                      ),
-                    if (tipo == TipoEnsaio.velocidadeFluxo)
-                      Expanded(
-                        flex: 2,
-                        child: TextFormField(
-                          initialValue: configuracao['localizacoes']?.toString() ?? '',
-                          decoration: const InputDecoration(
-                            labelText: 'Localização dos pontos (separe por vírgula)',
-                            isDense: true,
-                          ),
-                          onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'localizacoes', valor),
-                        ),
-                      ),
-                    if (tipo == TipoEnsaio.contagemParticulas)
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: (configuracao['estado'] ?? 'repouso').toString(),
-                          decoration: const InputDecoration(labelText: 'Estado', isDense: true),
-                          items: const [
-                            DropdownMenuItem(value: 'repouso', child: Text('Repouso')),
-                            DropdownMenuItem(value: 'operacao', child: Text('Operação')),
-                          ],
-                          onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'estado', valor ?? 'repouso'),
-                        ),
-                      ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 2,
-                      child: TextFormField(
-                        initialValue: configuracao['criterio']?.toString() ?? '',
-                        decoration: const InputDecoration(labelText: 'Critério', isDense: true),
-                        onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'criterio', valor),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
-            ..._camposPesagemDaSala(sala),
-            const Divider(height: 16),
-          ];
-        }),
+        ..._salas.expand((sala) => [
+              if (_ehHvac) ...[
+                Text(sala.nome, style: const TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 6),
+              ],
+              for (final tipo in ensaios) _configuracaoDoEnsaio(sala, tipo),
+              const Divider(height: 16),
+            ]),
       ],
     );
   }
@@ -714,37 +807,44 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
   String? _validarEstruturaAntesDeSalvar() {
     if (_empresaSelecionada == null) return 'Selecione a empresa cliente.';
     if (_tipoProjetoSelecionado == null) return 'Selecione o tipo de projeto.';
-    if (_sistemaSelecionado == null) return 'Selecione o sistema.';
-    if (_areaController.text.trim().isEmpty) return 'Informe a área atendida.';
+    if (_sistemaSelecionado == null) return 'Selecione ou crie a identificação do equipamento.';
+    if (_areaController.text.trim().isEmpty) return 'Informe a área.';
     if ((int.tryParse(_validadeController.text.trim()) ?? 0) < 1) return 'Informe a validade dos testes em meses.';
-    if (_handlingUnits.isEmpty) return 'Adicione pelo menos uma máquina.';
-    if (_salas.isEmpty) return 'Adicione pelo menos uma sala.';
+    if (_ehHvac && _handlingUnits.isEmpty) return 'Adicione pelo menos uma máquina.';
+    if (_ehHvac && _salas.isEmpty) return 'Adicione pelo menos uma sala.';
     if (_ensaiosSelecionados.isEmpty) return 'Selecione pelo menos um ensaio.';
 
-    const pontosVariaveis = {
-      TipoEnsaio.velocidadeFluxo,
-      TipoEnsaio.nivelRuido,
-      TipoEnsaio.luminosidade,
-      TipoEnsaio.paralelismoFluxo,
-      TipoEnsaio.visualizacaoFluxo,
-    };
     for (final sala in _salas) {
-      for (final tipo in _ensaiosSelecionados.where(pontosVariaveis.contains)) {
-        final pontos = int.tryParse(sala.configEnsaios[tipo.name]?['pontos']?.toString() ?? '') ?? 0;
-        if (pontos < 1) {
-          return 'Defina a quantidade de pontos de ${EnsaioModel.catalogoPadrao().firstWhere((e) => e.tipo == tipo).nome} para a sala ${sala.nome}.';
-        }
-        final localizacoes = (sala.configEnsaios[tipo.name]?['localizacoes']?.toString() ?? '')
+      final naSala = _ehHvac ? ' na sala ${sala.nome}' : '';
+      for (final tipo in _ensaiosSelecionados) {
+        final configuracao = sala.configEnsaios[tipo.name] ?? const <String, dynamic>{};
+        final nome = _nomeEnsaio(tipo);
+        final pontos = int.tryParse(configuracao['pontos']?.toString() ?? '') ?? 0;
+        if (_exigePontos(tipo) && pontos < 1) return 'Defina a quantidade de pontos de $nome$naSala.';
+        final localizacoes = (configuracao['localizacoes']?.toString() ?? '')
             .split(',')
             .map((texto) => texto.trim())
             .where((texto) => texto.isNotEmpty)
             .length;
         if (tipo == TipoEnsaio.velocidadeFluxo && localizacoes > 0 && localizacoes != pontos) {
-          return 'A sala ${sala.nome} tem $pontos ponto(s) por filtro, mas $localizacoes localização(ões) informada(s). Ajuste para bater.';
+          return '$nome$naSala tem $pontos ponto(s), mas $localizacoes localização(ões) informada(s). Ajuste para bater.';
+        }
+        if (EstadosMedicao.aplicavel(tipo) && (configuracao['estado']?.toString() ?? '').isEmpty) {
+          return 'Escolha o estado (repouso, operação ou os dois) de $nome$naSala.';
+        }
+        if (tipo == TipoEnsaio.contagemParticulas) {
+          for (final estado in EstadosMedicao.doConfig(configuracao)) {
+            final limite = ClassificacaoContagem.criteriosDoEstado(sala, estado)['criterioMax'];
+            if ((limite?.toString().trim() ?? '').isEmpty) {
+              return 'Escolha a classificação ou informe o limite de 0,5 µm em '
+                  '${EstadosMedicao.rotulo(estado).toLowerCase()} de $nome$naSala.';
+            }
+          }
         }
       }
     }
 
+    if (!_ehHvac) return null;
     for (final maquina in _handlingUnits) {
       final filtrosDaMaquina = _quantidadesPorEspecificacao(maquina.filtros);
       final filtrosDasSalas = _quantidadesPorEspecificacao(
@@ -798,8 +898,10 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
       ferramentasEscaneadas: const {},
       sistemaId: _sistemaSelecionado?.id ?? '',
       area: _areaController.text.trim(),
-      salas: List<SalaModel>.from(_salas),
-      handlingUnits: List<HandlingUnitModel>.from(_handlingUnits),
+      salas: _ehHvac
+          ? List<SalaModel>.from(_salas)
+          : [_salas.first.copyWith(nome: _sistemaSelecionado!.nome)],
+      handlingUnits: _ehHvac ? List<HandlingUnitModel>.from(_handlingUnits) : const [],
       ensaiosSelecionados: _ensaiosSelecionados.map((t) => t.name).toList(),
       validadeTestesMeses: int.tryParse(_validadeController.text.trim()),
       // O relatório "nasce pronto" para o técnico assim que a elaboração é concluída.
@@ -880,16 +982,8 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
       for (var i = 0; i < _salas.length; i++) {
         final s = _salas[i];
         if (!s.handlingUnitIdsAdicionais.contains(h.id)) continue;
-        _salas[i] = SalaModel(
-          id: s.id,
-          nome: s.nome,
-          area: s.area,
-          volume: s.volume,
-          grau: s.grau,
-          handlingUnitId: s.handlingUnitId,
+        _salas[i] = s.copyWith(
           handlingUnitIdsAdicionais: s.handlingUnitIdsAdicionais.where((id) => id != h.id).toList(),
-          filtros: s.filtros,
-                            configEnsaios: s.configEnsaios,
         );
       }
       _handlingUnits.remove(h);
@@ -974,34 +1068,33 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                     initialValue: _tipoProjetoSelecionado,
                     decoration: const InputDecoration(prefixIcon: Icon(Icons.category_outlined), hintText: 'Selecione o escopo do relatório'),
                     items: _tiposDeProjeto.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
-                    onChanged: (t) => setState(() {
-                      _tipoProjetoSelecionado = t;
-                      final aplicaveis = EnsaioModel.catalogoDoTipo(t).map((e) => e.tipo).toSet();
-                      _ensaiosSelecionados.retainWhere(aplicaveis.contains);
-                    }),
+                    onChanged: (t) => setState(() => _alterarTipoProjeto(t)),
                   ),
                   const SizedBox(height: 20),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Sistema', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      const Text('Equipamento / Sistema', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                       TextButton.icon(
                         onPressed: _abrirModalNovoSistema,
                         icon: const Icon(Icons.add, size: 16),
-                        label: const Text('Novo Sistema'),
+                        label: const Text('Nova identificação'),
                       ),
                     ],
                   ),
                   DropdownButtonFormField<String>(
                     initialValue: _sistemaSelecionado?.id.isEmpty ?? true ? null : _sistemaSelecionado!.id,
-                    decoration: const InputDecoration(prefixIcon: Icon(Icons.dns_outlined), hintText: 'Ex: HDA04'),
+                    decoration: const InputDecoration(prefixIcon: Icon(Icons.dns_outlined), hintText: 'Ex.: Fluxo Laminar 1, HVAC 3'),
                     items: _sistemas.map((s) => DropdownMenuItem(value: s.id, child: Text(s.nome))).toList(),
                     onChanged: (id) => setState(() => _sistemaSelecionado = _sistemas.firstWhere((s) => s.id == id)),
                   ),
                   const SizedBox(height: 20),
                   TextField(
                     controller: _areaController,
-                    decoration: const InputDecoration(labelText: 'Área atendida pelo sistema', prefixIcon: Icon(Icons.map_outlined)),
+                    decoration: InputDecoration(
+                      labelText: _ehHvac ? 'Área atendida pelo sistema' : 'Área / local de instalação do equipamento',
+                      prefixIcon: const Icon(Icons.map_outlined),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   TextField(
@@ -1011,6 +1104,8 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                   ),
                   const SizedBox(height: 28),
 
+                  // Máquinas, salas e filtros só existem no HVAC; os demais tipos são "ensaio + pontos".
+                  if (_ehHvac) ...[
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -1082,6 +1177,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                     }),
                   const SizedBox(height: 20),
 
+                  ],
                   const Text('Ensaios', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                   if (_tipoProjetoSelecionado == null)
                     const Padding(

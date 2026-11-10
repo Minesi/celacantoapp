@@ -1,4 +1,5 @@
 // Condições dos modelos do cliente (.docx): quais testes/anexos aparecem e a numeração dos anexos visíveis.
+const { criteriosDoEstado, estadosDoEnsaio, rotuloEstado } = require("./criterios_contagem");
 
 // Ordem dos anexos do modelo Fluxo Laminar; anexos sem ensaio no app ficam sempre ocultos.
 const ANEXOS_MODELO = [
@@ -301,11 +302,6 @@ function numeroParaCalculo(valor) {
   return Number.isFinite(numero) ? numero : null;
 }
 
-// Limite da Contagem por estado: valor da elaboração (por estado, depois geral) ou o padrão.
-function criterioContagem(configuracao, estado, campo, padrao) {
-  return numeroParaCalculo(configuracao[`${campo}_${estado}`]) ?? numeroParaCalculo(configuracao[campo]) ?? padrao;
-}
-
 function formatarNumeroRelatorio(valor) {
   const numero = numeroParaCalculo(valor);
   if (numero === null) return valorTexto(valor);
@@ -516,12 +512,27 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
         mediaEsperada: sala.configEnsaios?.velocidadeFluxo?.mediaEsperada,
         localizacoes: sala.configEnsaios?.velocidadeFluxo?.localizacoes,
       }))));
+  // Fora do HVAC não há filtros cadastrados: cada ensaio informa um único filtro (nome e dimensões).
+  const equipamento = (salas || [])[0] || {};
+  const filtroDoEnsaio = (tipo) => {
+    const configuracao = equipamento.configEnsaios?.[tipo] || {};
+    return {
+      tipo: valorTexto(configuracao.nomeFiltro),
+      nome: valorTexto(configuracao.nomeFiltro),
+      dimensoes: valorTexto(configuracao.dimensoesFiltro),
+      salaNome: valorTexto(equipamento.nome),
+      mediaEsperada: configuracao.mediaEsperada,
+      localizacoes: configuracao.localizacoes,
+    };
+  };
+  const filtroDoPonto = (tipo, indice) => unidadesDeFiltro[indice] || filtroDoEnsaio(tipo);
   saida.avaliacaoFiltros = porTipo('avaliacaoFiltragem')
     .sort((a, b) => (Number.parseInt(a.numeroPonto, 10) || 0) - (Number.parseInt(b.numeroPonto, 10) || 0))
     .map((ponto, indice) => {
-      const filtro = unidadesDeFiltro[indice] || {};
+      const filtro = filtroDoPonto('avaliacaoFiltragem', indice);
       const perda = numeroParaCalculo(valorPrimarioDoPonto(ponto));
       return {
+        filtro: valorTexto(filtro.nome || filtro.tipo) || '-',
         tipo: valorTexto(filtro.tipo) || '-',
         modelo: valorTexto(filtro.modelo) || '-',
         dimensoes: valorTexto(filtro.dimensoes) || '-',
@@ -535,9 +546,10 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
   saida.integridadeFiltros = porTipo('integridadeFiltros')
     .sort((a, b) => (Number.parseInt(a.numeroPonto, 10) || 0) - (Number.parseInt(b.numeroPonto, 10) || 0))
     .map((ponto, indice) => {
-      const filtro = unidadesDeFiltro[indice] || {};
+      const filtro = filtroDoPonto('integridadeFiltros', indice);
       const valor = numeroParaCalculo(valorPrimarioDoPonto(ponto));
       return {
+        filtro: valorTexto(filtro.nome || filtro.tipo) || '-',
         sala: valorTexto(filtro.salaNome) || '-',
         numero: String(indice + 1),
         dimensoes: valorTexto(filtro.dimensoes) || '-',
@@ -550,10 +562,14 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
 
   const pontosVelocidade = porTipo('velocidadeFluxo')
     .sort((a, b) => (Number.parseInt(a.numeroPonto, 10) || 0) - (Number.parseInt(b.numeroPonto, 10) || 0));
+  // Sem filtros cadastrados, todos os pontos pertencem ao único filtro do ensaio.
+  const filtrosVelocidade = unidadesDeFiltro.length > 0
+    ? unidadesDeFiltro
+    : (pontosVelocidade.length > 0 ? [filtroDoEnsaio('velocidadeFluxo')] : []);
   const pontosPorFiltro = unidadesDeFiltro.length > 0
     ? Math.max(1, Math.round(pontosVelocidade.length / unidadesDeFiltro.length))
-    : 1;
-  saida.velocidadeFiltros = unidadesDeFiltro.map((unidade, indice) => {
+    : Math.max(1, pontosVelocidade.length);
+  saida.velocidadeFiltros = filtrosVelocidade.map((unidade, indice) => {
     const pontosDoFiltro = pontosVelocidade.slice(indice * pontosPorFiltro, (indice + 1) * pontosPorFiltro);
     const valores = pontosDoFiltro
       .map((ponto) => numeroParaCalculo(valorPrimarioDoPonto(ponto)))
@@ -568,7 +584,7 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
     const mediaEsperada = numeroParaCalculo(unidade.mediaEsperada);
     const localizacoesDoFiltro = String(unidade.localizacoes || '').split(',').map((texto) => texto.trim()).filter(Boolean);
     return {
-      filtro: valorTexto(unidade.tipo) || '-',
+      filtro: valorTexto(unidade.nome || unidade.tipo) || '-',
       pontos: pontosDoFiltro.map((ponto, i) => ({
         ponto: localizacoesDoFiltro[i] || `Ponto ${i + 1}`,
         valor: formatadoOuTraco(numeroParaCalculo(valorPrimarioDoPonto(ponto)), 3),
@@ -607,43 +623,40 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
   const salaContagem = (salas || []).find((sala) => String(sala.id) === valorTexto(pontosContagem[0]?.salaId))
     || (salas || [])[0] || {};
   saida.area_contagem = formatadoOuTraco(salaContagem.area, 2);
-  saida.grau_contagem = valorTexto(salaContagem.grau) || '-';
-  const limitesContagem = (estado) => {
-    const grauC = estado === 'operacao' ? { max05: 3520000, max5: 29000 } : { max05: 352000, max5: 2900 };
-    const configuracao = salaContagem.configEnsaios?.contagemParticulas || {};
-    return {
-      max05: criterioContagem(configuracao, estado, 'criterioMax', grauC.max05),
-      max5: criterioContagem(configuracao, estado, 'criterioMax5um', grauC.max5),
-    };
-  };
+  const textoLimite = (limite) => (limite === null || limite === undefined ? '-' : String(limite));
+  const dentroDoLimite = (valores, limite) =>
+    limite === null || limite === undefined || valores.every((valor) => valor !== null && valor <= limite);
+  const estadosContagem = estadosDoEnsaio(salaContagem, 'contagemParticulas');
+  const classes = [...new Set(estadosContagem.map((estado) => criteriosDoEstado(salaContagem, estado).classe).filter(Boolean))];
+  saida.grau_contagem = classes.join(' / ') || valorTexto(salaContagem.grau) || '-';
   for (const [sufixo, estado] of [['rep', 'repouso'], ['op', 'operacao']]) {
     const doEstado = pontosContagem.filter((ponto) => valorTexto(ponto.estado).toLowerCase() === estado);
-    const limites = limitesContagem(estado);
+    const limites = criteriosDoEstado(salaContagem, estado);
     const valores05 = doEstado.map((ponto) => numeroParaCalculo(valorPrimarioDoPonto(ponto)));
     const valores5 = doEstado.map((ponto) => numeroParaCalculo(valorTexto(ponto.valor5um)));
-    saida[`criterio_${sufixo}_05`] = String(limites.max05);
-    saida[`criterio_${sufixo}_5`] = String(limites.max5);
+    saida[`classe_${sufixo}`] = limites.classe || '-';
+    saida[`criterio_${sufixo}_05`] = textoLimite(limites.max05);
+    saida[`criterio_${sufixo}_5`] = textoLimite(limites.max5);
     saida[`media_cont_${sufixo}_05`] = formatadoOuTraco(mediaNumerica(valores05), 0);
     saida[`media_cont_${sufixo}_5`] = formatadoOuTraco(mediaNumerica(valores5), 0);
     saida[`resultado_cont_${sufixo}`] = doEstado.length === 0
       ? '-'
-      : (valores05.every((valor) => valor !== null && valor <= limites.max05)
-        && valores5.every((valor) => valor !== null && valor <= limites.max5) ? 'Conforme' : 'N\u00e3o conforme');
+      : (dentroDoLimite(valores05, limites.max05) && dentroDoLimite(valores5, limites.max5) ? 'Conforme' : 'N\u00e3o conforme');
   }
 
   const salasContagem = salas || [];
   saida.contagemLinhas = salasContagem.flatMap((sala) => {
     const pontosDaSala = pontosContagem.filter((ponto) => String(ponto.salaId) === String(sala.id));
-    const configuracao = sala.configEnsaios?.contagemParticulas || {};
-    return [['repouso', 'Repouso'], ['operacao', 'Opera\u00e7\u00e3o']].map(([estado, rotulo]) => {
+    // Só os estados escolhidos na elaboração (repouso, operação ou os dois).
+    return estadosDoEnsaio(sala, 'contagemParticulas').map((estado) => {
       const doEstado = pontosDaSala.filter((ponto) => valorTexto(ponto.estado).toLowerCase() === estado);
-      const grauC = estado === 'operacao' ? { max05: 3520000, max5: 29000 } : { max05: 352000, max5: 2900 };
+      const limites = criteriosDoEstado(sala, estado);
       return {
         equipamento: valorTexto(sala.maquina) || valorTexto(sala.nome) || '-',
         area: formatadoOuTraco(sala.area, 2),
-        classe: `${valorTexto(sala.grau) || '-'} (${rotulo})`,
-        criterio05: String(criterioContagem(configuracao, estado, 'criterioMax', grauC.max05)),
-        criterio5: String(criterioContagem(configuracao, estado, 'criterioMax5um', grauC.max5)),
+        classe: `${limites.classe || '-'} (${rotuloEstado(estado)})`,
+        criterio05: textoLimite(limites.max05),
+        criterio5: textoLimite(limites.max5),
         media05: formatadoOuTraco(mediaNumerica(doEstado.map(valorPrimarioDoPonto)), 0),
         media5: formatadoOuTraco(mediaNumerica(doEstado.map((ponto) => valorTexto(ponto.valor5um))), 0),
       };

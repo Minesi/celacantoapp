@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'auth_service.dart';
 import 'database_helper.dart';
 import 'empresa_service.dart';
+import 'ensaio_model.dart';
 import 'filtro_projetos_bar.dart';
 import 'handling_unit_model.dart';
 import 'history_entry_model.dart';
@@ -710,16 +711,19 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
                 Text('Ensaios (${ensaios.length})', style: const TextStyle(fontWeight: FontWeight.bold)),
                 if (ensaios.isEmpty) const Text('Nenhum ensaio selecionado.', style: TextStyle(color: Colors.grey)),
                 ...ensaios.map((e) => Text('• $e')),
-                const SizedBox(height: 16),
-                Text('Salas (${salas.length})', style: const TextStyle(fontWeight: FontWeight.bold)),
-                if (salas.isEmpty) const Text('Nenhuma sala cadastrada.', style: TextStyle(color: Colors.grey)),
-                ...salas.map((s) => Text(
-                    '• ${s.nome} — Grau ${s.grau.name.toUpperCase()} (${s.area} m²) — '
-                    '${s.filtros.isEmpty ? 'sem filtros' : s.filtros.map((f) => f.descricao).join(', ')}')),
-                const SizedBox(height: 16),
-                Text('Handling Units (${handlingUnits.length})', style: const TextStyle(fontWeight: FontWeight.bold)),
-                if (handlingUnits.isEmpty) const Text('Nenhuma handling unit cadastrada.', style: TextStyle(color: Colors.grey)),
-                ...handlingUnits.map((h) => Text('• ${h['nome']}')),
+                // Máquinas e salas só existem no HVAC; os demais tipos são um único equipamento.
+                if (projeto['tipoProjeto'] == EnsaioModel.tipoHvac) ...[
+                  const SizedBox(height: 16),
+                  Text('Salas (${salas.length})', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  if (salas.isEmpty) const Text('Nenhuma sala cadastrada.', style: TextStyle(color: Colors.grey)),
+                  ...salas.map((s) => Text(
+                      '• ${s.nome} — Grau ${s.grau.name.toUpperCase()} (${s.area} m²) — '
+                      '${s.filtros.isEmpty ? 'sem filtros' : s.filtros.map((f) => f.descricao).join(', ')}')),
+                  const SizedBox(height: 16),
+                  Text('Handling Units (${handlingUnits.length})', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  if (handlingUnits.isEmpty) const Text('Nenhuma handling unit cadastrada.', style: TextStyle(color: Colors.grey)),
+                  ...handlingUnits.map((h) => Text('• ${h['nome']}')),
+                ],
                 const SizedBox(height: 24),
               ],
             ),

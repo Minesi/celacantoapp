@@ -119,7 +119,7 @@ test("situação cobre os estados do resumo", () => {
   assert.equal(situacao(2, 2), "Realizado");
 });
 
-test("relatório de Fluxo Laminar inclui os oito ensaios com resultados preenchidos", () => {
+test("relatório de Fluxo Laminar (equipamento sem máquina, sala ou filtros) inclui os oito ensaios", () => {
   const tipos = [
     "avaliacaoFiltragem",
     "velocidadeFluxo",
@@ -142,7 +142,7 @@ test("relatório de Fluxo Laminar inclui os oito ensaios com resultados preenchi
   };
   const pontosLeitura = [];
   for (const tipo of tipos) {
-    const estados = tipo === "contagemParticulas" ? ["repouso", "operacao"] : [null];
+    const estados = tipo === "contagemParticulas" ? ["repouso", "operacao"] : tipo === "nivelRuido" ? ["operacao"] : [null];
     for (const estado of estados) {
       for (let numeroPonto = 1; numeroPonto <= pontosPorTipo[tipo]; numeroPonto++) {
         pontosLeitura.push({
@@ -163,21 +163,23 @@ test("relatório de Fluxo Laminar inclui os oito ensaios com resultados preenchi
     ensaiosSelecionados: tipos,
     salas: [{
       id: "S1",
-      nome: "SALA FL-01",
-      area: 12,
-      volume: 36,
+      nome: "FL-01",
+      area: 0,
+      volume: 0,
       grau: "d",
-      handlingUnitId: "HU1",
-      filtros: [{ tipo: "h14", quantidade: 2, marca: "Trox", modelo: "TFP", dimensoes: "610x610x48" }],
+      handlingUnitId: "",
+      filtros: [],
       configEnsaios: {
-        velocidadeFluxo: { pontos: "2" },
-        nivelRuido: { pontos: "3" },
+        avaliacaoFiltragem: { pontos: "2", nomeFiltro: "HEPA H14" },
+        velocidadeFluxo: { pontos: "4", nomeFiltro: "HEPA H14" },
+        integridadeFiltros: { pontos: "2", nomeFiltro: "HEPA H14" },
+        nivelRuido: { pontos: "3", estado: "operacao" },
         luminosidade: { pontos: "4" },
         paralelismoFluxo: { pontos: "1" },
-        contagemParticulas: { pontos: "4" },
+        contagemParticulas: { pontos: "4", estado: "ambos", classe_repouso: "ISO 7", classe_operacao: "ISO 8" },
       },
     }],
-    handlingUnits: [{ id: "HU1", nome: "FL-01", numero: "01", filtros: [] }],
+    handlingUnits: [],
     ferramentasEscaneadas: {
       "Manômetro": [{ tag: "MAN-FL-01", numeroSerie: "SN-MAN-01", numeroCertificado: "CERT-MAN-01", validade: "12/2030" }],
       "Anemômetro": [{ tag: "ANE-FL-01", numeroSerie: "SN-ANE-01", numeroCertificado: "CERT-ANE-01", validade: "12/2030" }],
@@ -220,11 +222,17 @@ test("relatório de Fluxo Laminar inclui os oito ensaios com resultados preenchi
     ["1/1", "Realizado"],
     ["8/8", "Realizado"],
   ]);
-  const tabelaContagem = documento.blocos.find((bloco) => bloco.tipo === "tabela" && bloco.cabecalho.includes("Estado"));
+  const tabelasPorEstado = documento.blocos.filter((bloco) => bloco.tipo === "tabela" && bloco.cabecalho.includes("Estado"));
+  assert.deepEqual(tabelasPorEstado.map((tabela) => tabela.cabecalho[0]), ["Equipamento", "Equipamento"]);
+  const [tabelaRuido, tabelaContagem] = tabelasPorEstado;
+  assert.deepEqual(tabelaRuido.linhas.map((linha) => linha[1]), ["Operação", "Operação", "Operação"]);
   assert.deepEqual(tabelaContagem.linhas.map((linha) => linha[1]), [
     "Repouso", "Repouso", "Repouso", "Repouso",
     "Operação", "Operação", "Operação", "Operação",
   ]);
+  const titulos = documento.blocos.filter((bloco) => bloco.tipo === "titulo").map((bloco) => bloco.texto);
+  assert.equal(titulos.some((texto) => texto.includes("Máquinas")), false);
+  assert.equal(titulos.some((texto) => texto.includes("Equipamento e Resultados")), true);
 });
 
 function projectHistoryWithoutApproval(history) {

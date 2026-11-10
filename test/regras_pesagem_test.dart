@@ -67,22 +67,4 @@ void main() {
       isTrue,
     );
   });
-
-  test('contagem Grau C usa limites diferentes em repouso e em operação', () {
-    expect(RegrasPesagem.limitesContagemGrauC(operacao: false), {'criterioMax': 352000, 'criterioMax5um': 2900});
-    expect(RegrasPesagem.limitesContagemGrauC(operacao: true), {'criterioMax': 3520000, 'criterioMax5um': 29000});
-  });
-
-  test('limite da contagem por estado prevalece sobre o geral e o padrão', () {
-    const padrao = {'criterioMax': 352000, 'criterioMax5um': 2900};
-    final config = {'criterioMax_repouso': '100000', 'criterioMax': '500000', 'criterioMax5um_repouso': ''};
-    expect(
-      RegrasPesagem.criteriosContagemPorEstado(estado: 'repouso', config: config, padrao: padrao),
-      {'criterioMax': '100000', 'criterioMax5um': 2900},
-    );
-    expect(
-      RegrasPesagem.criteriosContagemPorEstado(estado: 'operacao', config: config, padrao: padrao),
-      {'criterioMax': '500000', 'criterioMax5um': 2900},
-    );
-  });
 }

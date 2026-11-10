@@ -524,8 +524,9 @@ async function montarDadosMerge(projeto) {
   const pontosLeitura = pontosUnicos(projeto.pontosLeitura);
   const resultadosEnsaios = resultadosUnicos(projeto.resultadosEnsaios);
   const instrumentos = instrumentosUtilizados(projeto, resultadosEnsaios, pontosLeitura);
+  // Fora do HVAC não há máquinas: o equipamento é a identificação criada na elaboração (ex.: "Fluxo Laminar 1").
   const equipamento = (projeto.handlingUnits || []).map((handlingUnit) => handlingUnit.nome).find(Boolean)
-    || instrumentos.map((instrumento) => instrumento.tag).find(Boolean)
+    || projeto.sistemaNome
     || "";
   const elaborador = projeto.elaboradorEmail || usuarioDoHistorico("pronto_para_campo");
   const tecnico = projeto.tecnicoEmail || usuarioDoHistorico("em_revisao");
