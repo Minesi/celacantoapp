@@ -337,6 +337,99 @@ void main() {
     expect(projetoService.resultados.single.conforme, isTrue);
   });
 
+  testWidgets('temperatura e umidade gravam os dois valores de cada ponto', (tester) async {
+    final database = _FakeExecucaoDatabase();
+    final projetoService = _FakeExecucaoProjetoService();
+    await tester.pumpWidget(_app(
+      ensaio: EnsaioModel(
+        tipo: TipoEnsaio.temperaturaUmidade,
+        nome: 'Uniformidade de Temperatura e Umidade',
+        ferramentasNecessarias: const ['Termohigrômetro'],
+      ),
+      sala: _sala(tipo: TipoEnsaio.temperaturaUmidade),
+      database: database,
+      projetoService: projetoService,
+      tipoProjeto: EnsaioModel.tipoHvac,
+    ));
+    await tester.pump();
+
+    await tester.enterText(_campoComRotulo('Ponto 1 — Temperatura (°C)'), '18.2');
+    await tester.enterText(_campoComRotulo('Umidade (%UR)'), '69.1');
+    await _escolherOpcao(tester, _dropdownComRotulo('Conformidade'), 'Conforme');
+    final concluir = find.text('Concluir Ensaio');
+    await tester.ensureVisible(concluir);
+    await tester.tap(concluir);
+    await tester.pumpAndSettle();
+
+    expect(database.pontos.single['valor05um'], '18.2');
+    expect(database.pontos.single['valor5um'], '69.1');
+  });
+
+  testWidgets('recuperação grava o tempo e reprova acima de 15 minutos', (tester) async {
+    final database = _FakeExecucaoDatabase();
+    final projetoService = _FakeExecucaoProjetoService();
+    final sala = _sala(tipo: TipoEnsaio.recuperacaoParticulas);
+    await tester.binding.setSurfaceSize(const Size(800, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(
+      home: ExecucaoEnsaioPage(
+        projetoId: 'P1',
+        execucaoId: 'E1',
+        tecnicoEmail: 'tecnico@teste.local',
+        dataInicio: DateTime(2026, 10, 7),
+        sala: sala,
+        ensaio: EnsaioModel(
+          tipo: TipoEnsaio.recuperacaoParticulas,
+          nome: 'Recuperação de Partículas',
+          ferramentasNecessarias: const ['Contador de Partículas'],
+        ),
+        dominio: 'teste.local',
+        tipoProjeto: EnsaioModel.tipoHvac,
+        rotulos: const ['Inicial', 'Gerada', 'Final'],
+        filtroIds: const [null, null, null],
+        dbHelper: database,
+        projetoService: projetoService,
+        ferramentasJaEscaneadas: {'Contador de Partículas': [_instrumento('Contador de Partículas')]},
+        capturadorFoto: (_) async => 'foto-fake.jpg',
+        enviarEvidencia: ({required caminhoArquivo, required caminhoStorage}) async =>
+            'https://firebasestorage.googleapis.com/v0/b/teste/o/$caminhoStorage',
+      ),
+    ));
+    await tester.pump();
+
+    await tester.enterText(_campoComRotulo('Tempo para restabelecer a condição (min)'), '18');
+    for (final (rotulo, valor) in const [('Inicial', '209854'), ('Gerada', '42296736'), ('Final', '193523')]) {
+      final campo = _campoComRotulo(rotulo);
+      await tester.ensureVisible(campo);
+      await tester.enterText(campo, valor);
+    }
+    if (find.text('Anexar Foto de Evidência').evaluate().isNotEmpty) {
+      await tester.ensureVisible(find.text('Anexar Foto de Evidência'));
+      await tester.tap(find.text('Anexar Foto de Evidência'));
+      await tester.pumpAndSettle();
+    }
+    final concluir = find.text('Concluir Ensaio');
+    await tester.ensureVisible(concluir);
+    await tester.tap(concluir);
+    await tester.pumpAndSettle();
+
+    final resultado = projetoService.resultados.single;
+    expect(resultado.dados['tempoRecuperacao'], '18');
+    expect(resultado.conforme, isFalse);
+  });
+
+  testWidgets('visualização da Capela pergunta pelo interior da capela', (tester) async {
+    await tester.pumpWidget(_app(
+      ensaio: _ensaioVisualizacao(),
+      sala: _sala(tipo: TipoEnsaio.visualizacaoFluxo),
+      database: _FakeExecucaoDatabase(),
+      projetoService: _FakeExecucaoProjetoService(),
+      tipoProjeto: EnsaioModel.tipoCapelaExaustao,
+    ));
+    await tester.pump();
+    expect(_dropdownComRotulo('1 - O sentido do fluxo de ar é para o interior da capela'), findsOneWidget);
+  });
+
   testWidgets('velocidade da Pesagem usa o critério da média e calcula a vazão do filtro', (tester) async {
     final database = _FakeExecucaoDatabase();
     final projetoService = _FakeExecucaoProjetoService();

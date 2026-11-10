@@ -110,9 +110,28 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
   Map<String, dynamic> _integridade = {};
   final List<bool?> _verificacoesVisualizacao = [null, null];
   final TextEditingController _tempoDissipacaoController = TextEditingController();
+  final TextEditingController _tempoRecuperacaoController = TextEditingController();
   late List<TextEditingController> _controllersDistancias;
 
   bool get _ehContagemParticulas => widget.ensaio.tipo == TipoEnsaio.contagemParticulas;
+  bool get _ehTemperaturaUmidade => widget.ensaio.tipo == TipoEnsaio.temperaturaUmidade;
+  bool get _ehInducao => widget.ensaio.tipo == TipoEnsaio.inducaoContaminacao;
+  bool get _ehRecuperacao => widget.ensaio.tipo == TipoEnsaio.recuperacaoParticulas;
+
+  /// Ensaios com dois valores por ponto (gravados em valor05um e valor5um).
+  bool get _temValorSecundario => _ehContagemParticulas || _ehTemperaturaUmidade || _ehInducao;
+
+  String _rotuloPrincipal(int i) => _ehContagemParticulas
+      ? '${_rotuloDoIndice(i)} — 0,5µm'
+      : _ehTemperaturaUmidade
+          ? '${_rotuloDoIndice(i)} — Temperatura (°C)'
+          : _rotuloDoIndice(i);
+
+  String get _rotuloSecundario => _ehContagemParticulas
+      ? '5µm'
+      : _ehTemperaturaUmidade
+          ? 'Umidade (%UR)'
+          : 'Concentração no lado sujo (μg/l)';
   bool get _ehRuido => widget.ensaio.tipo == TipoEnsaio.nivelRuido;
   bool get _ehDuploEstado => EstadosMedicao.aplicavel(widget.ensaio.tipo);
   bool get _exigeFotoEvidencia => ensaioExigeFotoEvidencia(widget.ensaio.tipo);
@@ -123,8 +142,14 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
   bool get _ehPesagem => widget.tipoProjeto == EnsaioModel.tipoPesagem;
   // Pesagem e Fluxo Laminar usam os mesmos campos próprios de visualização (verificações e tempo
   // de dissipação) e de paralelismo (L e X por ponto), que preenchem as tabelas dos dois modelos.
-  bool get _temCamposDeCabine =>
-      _ehPesagem || widget.tipoProjeto == EnsaioModel.tipoFluxoLaminar;
+  bool get _temCamposDeCabine => widget.tipoProjeto != EnsaioModel.tipoHvac;
+
+  /// Onde o ar deve entrar, como impresso no modelo de cada equipamento.
+  String get _localDaVisualizacao => switch (widget.tipoProjeto) {
+        EnsaioModel.tipoFluxoLaminar => 'do fluxo',
+        EnsaioModel.tipoCapelaExaustao => 'da capela',
+        _ => 'da cabine',
+      };
   bool get _ehVisualizacaoPesagem => _temCamposDeCabine && widget.ensaio.tipo == TipoEnsaio.visualizacaoFluxo;
   bool get _ehParalelismoPesagem => _temCamposDeCabine && widget.ensaio.tipo == TipoEnsaio.paralelismoFluxo;
   bool get _ehPesagemComCamposProprios => _ehVisualizacaoPesagem || _ehParalelismoPesagem;
@@ -154,7 +179,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
         : List.generate(widget.rotulos.length, (_) => TextEditingController());
     _controllersSecundarios = _ehDuploEstado
         ? _contagemSecundariosPorEstado[_estadoContagem]!
-        : _ehParalelismoPesagem
+        : _ehParalelismoPesagem || _temValorSecundario
             ? List.generate(widget.rotulos.length, (_) => TextEditingController())
             : [];
     _controllersDistancias = _ehParalelismoPesagem
@@ -180,7 +205,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
         final secundarios = _ehDuploEstado ? _contagemSecundariosPorEstado[estado]! : _controllersSecundarios;
         if (indice >= principais.length) continue;
         principais[indice].text = ponto['valor05um']?.toString() ?? '';
-        if (_ehContagemParticulas && indice < secundarios.length) {
+        if (_temValorSecundario && indice < secundarios.length) {
           secundarios[indice].text = ponto['valor5um']?.toString() ?? '';
         }
         final foto = ponto['fotoEvidenciaUrl']?.toString() ?? '';
@@ -200,6 +225,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
       _concentracaoController.text = dados['concentracao']?.toString() ?? '';
       _vazaoCriterioController.text = dados['vazaoCriterio']?.toString() ?? '';
       _tempoDissipacaoController.text = dados['tempoDissipacao']?.toString() ?? '';
+    _tempoRecuperacaoController.text = dados['tempoRecuperacao']?.toString() ?? '';
       if (dados['integridade'] is Map) _integridade = Map<String, dynamic>.from(dados['integridade'] as Map);
       if (dados['verificacoesVisualizacao'] is List) {
         final verificacoes = dados['verificacoesVisualizacao'] as List;
@@ -245,6 +271,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
       }
     }
     _tempoDissipacaoController.dispose();
+    _tempoRecuperacaoController.dispose();
     _observacoesController.dispose();
     _frequenciaController.dispose();
     _concentracaoController.dispose();
@@ -381,7 +408,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
             child: DropdownButtonFormField<bool?>(
               initialValue: _verificacoesVisualizacao[i],
               decoration: InputDecoration(
-                labelText: _verificacoesVisualizacaoDo(_ehPesagem ? 'da cabine' : 'do fluxo')[i],
+                labelText: _verificacoesVisualizacaoDo(_localDaVisualizacao)[i],
               ),
               items: const [
                 DropdownMenuItem<bool?>(value: null, child: Text('Selecione')),
@@ -444,7 +471,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
     final listasPrincipais = _ehDuploEstado ? _contagemPrincipaisPorEstado.values : [_controllersPrincipais];
     final listasSecundarias = _ehDuploEstado ? _contagemSecundariosPorEstado.values : [_controllersSecundarios];
     final principaisOk = listasPrincipais.every((lista) => lista.every((controller) => controller.text.trim().isNotEmpty));
-    final secundariosOk = !_ehContagemParticulas ||
+    final secundariosOk = !_temValorSecundario ||
         listasSecundarias.every((lista) => lista.every((controller) => controller.text.trim().isNotEmpty));
     final fotoOk = !_exigeFotoEvidencia || (_fotoEvidenciaUrl != null && _fotoEvidenciaUrl!.isNotEmpty);
     final ferramentasOk =
@@ -456,6 +483,16 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
 
   ResultadoValidacaoEnsaio _validarPontos() {
     final resultado = _validarPontosPadrao();
+    if (_ehRecuperacao) {
+      final tempo = RegrasPesagem.numero(_tempoRecuperacaoController.text);
+      return ResultadoValidacaoEnsaio(
+        erros: [
+          ...resultado.erros,
+          if (tempo == null) 'Informe o tempo para restabelecer a condição (min).',
+        ],
+        conforme: tempo == null ? resultado.conforme : resultado.conforme != false && tempo <= 15,
+      );
+    }
     if (!_ehPesagem) {
       // Fluxo Laminar: visualização e paralelismo usam os mesmos campos (e regras) da Pesagem.
       if (_ehVisualizacaoPesagem) {
@@ -544,6 +581,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
     if (_ehPesagem && widget.ensaio.tipo == TipoEnsaio.integridadeFiltros) {
       dados['integridade'] = _integridade;
     }
+    if (_ehRecuperacao) dados['tempoRecuperacao'] = _tempoRecuperacaoController.text.trim();
     if (_ehVisualizacaoPesagem) {
       dados['verificacoesVisualizacao'] = List<bool?>.of(_verificacoesVisualizacao);
       dados['tempoDissipacao'] = _tempoDissipacaoController.text.trim();
@@ -607,7 +645,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
           'filtroIndice': _filtroIndice(i),
           'estado': estado,
           'valor05um': principais[i].text.trim(),
-          'valor5um': _ehContagemParticulas ? secundarios[i].text.trim() : '',
+          'valor5um': _temValorSecundario ? secundarios[i].text.trim() : '',
           'fotoEvidenciaUrl': _fotoEvidenciaUrl ?? '',
           'dataHoraCaptura': DateTime.now().toIso8601String(),
         });
@@ -624,8 +662,8 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
           'numeroPonto': i + 1,
           'valor05um': principais[i].text.trim(),
           'origem05um': _origemLeituras[_chaveLeitura(estado, false, i)] ?? 'nao_informada',
-          if (_ehContagemParticulas) 'valor5um': secundarios[i].text.trim(),
-          if (_ehContagemParticulas) 'origem5um': _origemLeituras[_chaveLeitura(estado, true, i)] ?? 'nao_informada',
+          if (_temValorSecundario) 'valor5um': secundarios[i].text.trim(),
+          if (_temValorSecundario) 'origem5um': _origemLeituras[_chaveLeitura(estado, true, i)] ?? 'nao_informada',
         });
       }
     }
@@ -730,6 +768,14 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (_ehRecuperacao) ...[
+              TextField(
+                controller: _tempoRecuperacaoController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'Tempo para restabelecer a condição (min)'),
+              ),
+              const SizedBox(height: 12),
+            ],
             if (_ehRecuperacaoOuEnergia)
               Container(
                 padding: const EdgeInsets.all(12),
@@ -832,11 +878,16 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
               ),
             ),
             const SizedBox(height: 20),
-            Text(_ehContagemParticulas ? 'Leituras (0,5 µm / 5 µm)' : 'Resultados',
+            Text(
+                _ehContagemParticulas
+                    ? 'Leituras (0,5 µm / 5 µm)'
+                    : _ehTemperaturaUmidade
+                        ? 'Leituras (temperatura / umidade)'
+                        : 'Resultados',
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             if (_ehPesagemComCamposProprios) ..._camposPesagemEspeciais() else
             ...List.generate(_controllersPrincipais.length, (i) {
-              if (_ehContagemParticulas) {
+              if (_temValorSecundario) {
                 return Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Row(
@@ -847,7 +898,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
                           onChanged: (_) => _origemLeituras[_chaveLeitura(_estadoContagem, false, i)] = 'manual',
                           decoration: InputDecoration(
-                            labelText: '${_rotuloDoIndice(i)} — 0,5µm',
+                            labelText: _rotuloPrincipal(i),
                             suffixIcon: _botaoCamera(i),
                           ),
                         ),
@@ -859,7 +910,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
                           onChanged: (_) => _origemLeituras[_chaveLeitura(_estadoContagem, true, i)] = 'manual',
                           decoration: InputDecoration(
-                            labelText: '5µm',
+                            labelText: _rotuloSecundario,
                             suffixIcon: _botaoCamera(i, secundario: true),
                           ),
                         ),

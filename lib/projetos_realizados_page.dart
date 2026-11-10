@@ -248,10 +248,7 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
     )).construir();
   }
 
-  bool _usaTemplateCliente(String tipoProjeto) {
-    final tipoNormalizado = tipoProjeto.trim().toLowerCase();
-    return tipoNormalizado.contains('fluxo') || tipoNormalizado.contains('pesagem');
-  }
+  bool _usaTemplateCliente(String tipoProjeto) => RelatorioService.usaTemplateCliente(tipoProjeto);
 
   Future<({File? arquivo, String? localizacao, List<String> avisos})> _emitirDocumentoFinal({
     required Map<String, dynamic> projetoBruto,
@@ -265,7 +262,7 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
     final projeto = await _reconstruirProjetoModel(projetoBruto);
     return _relatorioService.gerarRelatorioProjeto(
       projeto: projeto,
-      templateId: _relatorioService.templateIdParaProjeto(tipoProjeto),
+      templateId: RelatorioService.templateIdParaProjeto(tipoProjeto),
     );
   }
 

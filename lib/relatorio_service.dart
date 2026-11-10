@@ -12,18 +12,27 @@ import 'projeto_model.dart';
 class RelatorioService {
   static const _canalRelatorios = MethodChannel('celacantoapp/relatorios');
 
-  /// ID do template salvo no Storage em `templates/<templateId>.docx` (ver Cloud Function
-  /// `gerarRelatorioDocx` em functions/index.js).
-  String templateIdParaProjeto(String tipoProjeto) {
+  /// Modelo Word do cliente para o tipo de projeto. Espelho de `templateIdParaProjeto` em
+  /// functions/modelo_cliente.js: "Cabine de Pesagem" e "Cabine de Segurança Biológica" contêm
+  /// "cabine", por isso pesagem e CSB são testados antes da capela.
+  static String templateIdParaProjeto(String tipoProjeto) {
     final tipoNormalizado = tipoProjeto.trim().toLowerCase();
 
     if (tipoNormalizado.contains('fluxo')) return 'fluxo_laminar';
-    if (tipoNormalizado.contains('ar comprimido')) return 'modelo_ar_comprimido';
-    if (tipoNormalizado.contains('cabine') || tipoNormalizado.contains('capela')) return 'modelo_cabine_exaustao';
-    if (tipoNormalizado.contains('hvac')) return 'modelo_relatorio_hvac';
     if (tipoNormalizado.contains('pesagem')) return 'pesagem';
+    if (tipoNormalizado.contains('biológica') || tipoNormalizado.contains('biologica') || tipoNormalizado.contains('csb')) {
+      return 'csb';
+    }
+    if (tipoNormalizado.contains('capela')) return 'capela';
+    if (tipoNormalizado.contains('hvac')) return 'hvac';
+    if (tipoNormalizado.contains('ar comprimido')) return 'modelo_ar_comprimido';
     return 'modelo_teste';
   }
+
+  static const Set<String> templatesDoCliente = {'fluxo_laminar', 'pesagem', 'csb', 'capela', 'hvac'};
+
+  /// Tipos emitidos pelo modelo Word do cliente; os demais usam o relatório montado pelo sistema.
+  static bool usaTemplateCliente(String tipoProjeto) => templatesDoCliente.contains(templateIdParaProjeto(tipoProjeto));
 
   /// Chama a Cloud Function `gerarRelatorioDocx`, que carrega o template do Storage,
   /// faz o merge com docxtemplater (loops de salas/handling units incluídos) e devolve a

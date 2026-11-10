@@ -26,6 +26,7 @@ import 'teste_catalogo_model.dart';
 import 'teste_catalogo_service.dart';
 import 'validadores.dart';
 import 'limite_observacoes.dart';
+import 'norma_calculo_service.dart';
 
 class ElaboracaoRelatorioPage extends StatefulWidget {
   final String emailLogado;
@@ -590,7 +591,12 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
 
   /// Ensaios cuja quantidade de pontos é definida na elaboração (sem máximo).
   bool _exigePontos(TipoEnsaio tipo) => switch (tipo) {
-        TipoEnsaio.recuperacaoParticulas || TipoEnsaio.quedaEnergia || TipoEnsaio.visualizacaoFluxo => false,
+        TipoEnsaio.recuperacaoParticulas ||
+        TipoEnsaio.quedaEnergia ||
+        TipoEnsaio.visualizacaoFluxo ||
+        TipoEnsaio.inducaoContaminacao =>
+          false,
+        TipoEnsaio.temperaturaUmidade => true,
         TipoEnsaio.velocidadeFluxo ||
         TipoEnsaio.nivelRuido ||
         TipoEnsaio.luminosidade ||
@@ -624,9 +630,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
       );
 
   List<Widget> _camposVisualizacaoPesagem(SalaModel sala) {
-    if (_tipoProjetoSelecionado != EnsaioModel.tipoPesagem && _tipoProjetoSelecionado != EnsaioModel.tipoFluxoLaminar) {
-      return const [];
-    }
+    if (_ehHvac) return const [];
     final visual = sala.configEnsaios[TipoEnsaio.visualizacaoFluxo.name] ?? const <String, dynamic>{};
     return [
       _campoTexto(
@@ -643,6 +647,114 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
       ),
     ];
   }
+
+  void _sugerirAberturasPadrao() {
+    for (var i = 0; i < _salas.length; i++) {
+      final atual = _salas[i];
+      final config = atual.configEnsaios[TipoEnsaio.velocidadeFluxo.name] ?? const <String, dynamic>{};
+      if (config['aberturas'] is List && (config['aberturas'] as List).isNotEmpty) continue;
+      _salas[i] = atual.copyWith(configEnsaios: {
+        ...atual.configEnsaios,
+        TipoEnsaio.velocidadeFluxo.name: {...config, 'aberturas': [for (final a in _aberturasPadrao) {...a}]},
+      });
+    }
+  }
+
+  bool get _ehCapela => _tipoProjetoSelecionado == EnsaioModel.tipoCapelaExaustao;
+
+  /// Aberturas do visor sugeridas pelo modelo da Capela (30% e 15%).
+  static const List<Map<String, String>> _aberturasPadrao = [
+    {'abertura': '30', 'area': '0,30', 'minimo': '0,50', 'maximo': '0,70'},
+    {'abertura': '15', 'area': '0,15', 'minimo': '0,70', 'maximo': ''},
+  ];
+
+  /// Linhas editáveis de uma lista guardada na configuração (aberturas do visor, pares de salas).
+  Widget _editorDeLista({
+    required SalaModel sala,
+    required TipoEnsaio tipo,
+    required String chave,
+    required String titulo,
+    required String rotuloAdicionar,
+    required List<(String, String, double)> colunas,
+    required Map<String, String> novaLinha,
+  }) {
+    final linhas = [
+      for (final item in (sala.configEnsaios[tipo.name]?[chave] as List?) ?? const [])
+        if (item is Map) Map<String, dynamic>.from(item),
+    ];
+    void salvar(List<Map<String, dynamic>> novas) => _atualizarConfiguracaoEnsaio(sala, tipo, chave, novas);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(titulo, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+          for (var i = 0; i < linhas.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  for (final (campo, rotulo, largura) in colunas)
+                    _campoTexto(
+                      // A chave inclui o tamanho da lista para recarregar os valores depois de remover uma linha.
+                      chave: '${sala.id}-$chave-$i-$campo-${linhas.length}',
+                      rotulo: rotulo,
+                      valorInicial: linhas[i][campo]?.toString(),
+                      largura: largura,
+                      onChanged: (valor) => salvar([
+                        for (var j = 0; j < linhas.length; j++) j == i ? {...linhas[j], campo: valor} : linhas[j],
+                      ]),
+                    ),
+                  IconButton(
+                    tooltip: 'Remover',
+                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                    onPressed: () => salvar([...linhas]..removeAt(i)),
+                  ),
+                ],
+              ),
+            ),
+          TextButton.icon(
+            onPressed: () => salvar([...linhas, novaLinha]),
+            icon: const Icon(Icons.add),
+            label: Text(rotuloAdicionar),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _editorAberturas(SalaModel sala) => _editorDeLista(
+        sala: sala,
+        tipo: TipoEnsaio.velocidadeFluxo,
+        chave: 'aberturas',
+        titulo: 'Aberturas do visor (os pontos se repetem em cada abertura)',
+        rotuloAdicionar: 'Adicionar abertura',
+        colunas: const [
+          ('abertura', 'Abertura (%)', 100),
+          ('area', 'Área da abertura (m²)', 150),
+          ('minimo', 'Mínimo (m/s)', 110),
+          ('maximo', 'Máximo (m/s)', 110),
+        ],
+        novaLinha: const {'abertura': '', 'area': '', 'minimo': '', 'maximo': ''},
+      );
+
+  Widget _editorParesDePressao(SalaModel sala) => _editorDeLista(
+        sala: sala,
+        tipo: TipoEnsaio.pressao,
+        chave: 'pares',
+        titulo: 'Pares de salas: ${sala.nome} é a sala de maior pressão '
+            '(a visualização do fluxo usa os mesmos pares)',
+        rotuloAdicionar: 'Adicionar par',
+        colunas: const [
+          ('menor', 'Sala de menor pressão (ou Externo)', 240),
+          ('minimo', 'Mínimo (Pa)', 100),
+          ('maximo', 'Máximo (Pa)', 100),
+        ],
+        novaLinha: const {'menor': '', 'minimo': '', 'maximo': ''},
+      );
 
   /// Classificação (Grau IN 35 ou ISO) e limites de 0,5/5 µm para cada estado escolhido.
   List<Widget> _camposContagem(SalaModel sala, Map<String, dynamic> configuracao) {
@@ -768,6 +880,20 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
           onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'criterio', valor),
         ),
       if (tipo == TipoEnsaio.visualizacaoFluxo) ..._camposVisualizacaoPesagem(sala),
+      if (tipo == TipoEnsaio.temperaturaUmidade)
+        for (final (campo, rotulo, padrao) in const [
+          ('temperaturaMin', 'Temperatura mín. (°C)', '15'),
+          ('temperaturaMax', 'Temperatura máx. (°C)', '30'),
+          ('umidadeMax', 'Umidade abaixo de (%UR)', '80'),
+        ])
+          _campoTexto(
+            chave: '${sala.id}-$campo',
+            rotulo: rotulo,
+            valorInicial: configuracao[campo]?.toString() ?? padrao,
+            numerico: true,
+            largura: 170,
+            onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, campo, valor),
+          ),
     ];
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -778,6 +904,8 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
           const SizedBox(height: 6),
           Wrap(spacing: 8, runSpacing: 8, children: campos),
           if (tipo == TipoEnsaio.contagemParticulas) ..._camposContagem(sala, configuracao),
+          if (tipo == TipoEnsaio.velocidadeFluxo && _ehCapela) _editorAberturas(sala),
+          if (tipo == TipoEnsaio.pressao && _ehHvac) _editorParesDePressao(sala),
         ],
       ),
     );
@@ -834,6 +962,24 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
         if (EstadosMedicao.aplicavel(tipo) && (configuracao['estado']?.toString() ?? '').isEmpty) {
           return 'Escolha o estado (repouso, operação ou os dois) de $nome$naSala.';
         }
+        if (tipo == TipoEnsaio.velocidadeFluxo && _ehCapela) {
+          final aberturas = NormaCalculoService.aberturasDoVisor(sala);
+          if (aberturas.isEmpty) return 'Adicione pelo menos uma abertura do visor em $nome.';
+          for (final abertura in aberturas) {
+            final semCriterio = '${abertura['minimo'] ?? ''}${abertura['maximo'] ?? ''}'.trim().isEmpty;
+            if ((abertura['abertura']?.toString().trim() ?? '').isEmpty || semCriterio) {
+              return 'Informe a abertura (%) e o mínimo ou o máximo de cada abertura do visor em $nome.';
+            }
+          }
+        }
+        if (tipo == TipoEnsaio.pressao && _ehHvac) {
+          for (final par in NormaCalculoService.paresDePressao(sala)) {
+            final semCriterio = '${par['minimo'] ?? ''}${par['maximo'] ?? ''}'.trim().isEmpty;
+            if ((par['menor']?.toString().trim() ?? '').isEmpty || semCriterio) {
+              return 'Informe a sala de menor pressão e o mínimo ou o máximo de cada par$naSala.';
+            }
+          }
+        }
         if (tipo == TipoEnsaio.contagemParticulas) {
           for (final estado in EstadosMedicao.doConfig(configuracao)) {
             final limite = ClassificacaoContagem.criteriosDoEstado(sala, estado)['criterioMax'];
@@ -847,6 +993,14 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
     }
 
     if (!_ehHvac) return null;
+    final usaPares = _ensaiosSelecionados.contains(TipoEnsaio.pressao) || _ensaiosSelecionados.contains(TipoEnsaio.visualizacaoFluxo);
+    if (usaPares && _salas.every((sala) => NormaCalculoService.paresDePressao(sala).isEmpty)) {
+      return 'Cadastre os pares de salas (maior → menor pressão) no Diferencial de Pressão; '
+          'a visualização do fluxo usa os mesmos pares.';
+    }
+    if (_ensaiosSelecionados.contains(TipoEnsaio.visualizacaoFluxo) && !_ensaiosSelecionados.contains(TipoEnsaio.pressao)) {
+      return 'Para a visualização do fluxo no HVAC, marque também o Diferencial de Pressão (os pares de salas ficam nele).';
+    }
     for (final maquina in _handlingUnits) {
       final filtrosDaMaquina = _quantidadesPorEspecificacao(maquina.filtros);
       final filtrosDasSalas = _quantidadesPorEspecificacao(
@@ -1201,6 +1355,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                         onChanged: (marcado) => setState(() {
                           if (marcado == true) {
                             _ensaiosSelecionados.add(ensaio.tipo);
+                            if (ensaio.tipo == TipoEnsaio.velocidadeFluxo && _ehCapela) _sugerirAberturasPadrao();
                           } else {
                             _ensaiosSelecionados.remove(ensaio.tipo);
                           }

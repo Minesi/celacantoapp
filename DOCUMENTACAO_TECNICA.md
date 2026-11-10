@@ -174,6 +174,28 @@ Ajustes da reunião de 2026-10-29 com a cliente.
 - `{CODIGO SEQUENCIAL}` = CNPJ (só dígitos) + data e hora de criação do projeto em Brasília
   (`codigoSequencial`, ex.: `11222333000181-20261108-1430`). Revisado/Aprovado ficam em branco.
 - Fora do HVAC, `{NOME DA MAQUINA}`/`{NUMERO DA MAQUINA}` usam a identificação do equipamento.
+- Todos os tipos de projeto têm modelo do cliente (`ARQUIVOS_DE_TEMPLATE` em `functions/modelo_cliente.js`,
+  espelhado em `RelatorioService.templateIdParaProjeto`):
+
+  | Tipo de projeto | Identificador | Arquivo |
+  |---|---|---|
+  | Fluxo Laminar | `fluxo_laminar` | `fluxo_laminar.docx` |
+  | Cabine de Pesagem | `pesagem` | `cabine_de_pesagem.docx` |
+  | Cabine de Segurança Biológica | `csb` | `cabine_de_seguranca_biologica.docx` |
+  | Capela de Exaustão | `capela` | `capela_de_exausto.docx` |
+  | HVAC (salas limpas) | `hvac` | `salas_limpas_areas_produtivas.docx` |
+
+  "Cabine de Pesagem" e "Cabine de Segurança Biológica" contêm "cabine": a ordem dos testes na escolha
+  do modelo importa. A ordem dos anexos de cada modelo fica em `ORDENS_DE_ANEXOS`.
+- Específicos de cada modelo:
+  - **Capela:** velocidade por abertura do visor (`configEnsaios.velocidadeFluxo.aberturas`, com abertura %,
+    área m², mínimo e máximo em m/s; 30% e 15% sugeridos). Os pontos se repetem em cada abertura.
+  - **CSB:** ensaio novo `inducaoContaminacao` (penetração no lado limpo em `valor05um`, concentração do lado
+    sujo em `valor5um`; critério < 0,01%).
+  - **HVAC:** pares de salas em `configEnsaios.pressao.pares` da sala de maior pressão (`menor`, `minimo`,
+    `maximo` em Pa): um ponto de pressão e um de visualização por par. Ensaio novo `temperaturaUmidade`
+    (temperatura em `valor05um`, umidade em `valor5um`; 15 a 30 °C e < 80 %UR, editáveis). Recuperação grava
+    `tempoRecuperacao` (min, critério ≤ 15) no resultado e vale para todos os graus.
 - Para editar um modelo: mantenha cada tag inteira dentro de um único trecho de texto do Word e rode
   `npm test` em `functions/` (os testes renderizam os dois modelos e falham com tag sem dado).
 

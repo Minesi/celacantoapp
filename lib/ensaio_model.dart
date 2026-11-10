@@ -16,6 +16,8 @@ enum TipoEnsaio {
   vazaoInsuflacao,
   perdaCargaFiltros,
   visualizacaoFluxo,
+  inducaoContaminacao, // CSB: penetração do aerossol do lado sujo para o lado limpo
+  temperaturaUmidade, // HVAC: temperatura (principal) e umidade (secundária) por ponto
 }
 
 class EnsaioModel {
@@ -67,7 +69,8 @@ class EnsaioModel {
   static const String tipoCabineSegurancaBiologica = 'Cabine de Segurança Biológica';
   static const String tipoCapelaExaustao = 'Capela de Exaustão';
   static const String tipoHvac = 'HVAC';
-  static const String tipoPesagem = 'Pesagem';
+  // Antes "Pesagem"; o backend reconhece os dois pelo trecho "pesagem".
+  static const String tipoPesagem = 'Cabine de Pesagem';
 
   static const List<String> tiposDeProjeto = [
     tipoFluxoLaminar,
@@ -87,13 +90,13 @@ class EnsaioModel {
         tipo: TipoEnsaio.avaliacaoFiltragem,
         nome: 'Avaliação do Sistema de Filtragem',
         ferramentasNecessarias: const ['Manômetro'],
-        aplicavelTiposProjeto: const [tipoFluxoLaminar, tipoPesagem],
+        aplicavelTiposProjeto: const [tipoFluxoLaminar, tipoPesagem, tipoCabineSegurancaBiologica],
       ),
       EnsaioModel(
         tipo: TipoEnsaio.velocidadeFluxo,
         nome: 'Velocidade e Uniformidade do Fluxo de Ar',
         ferramentasNecessarias: const ['Anemômetro'],
-        aplicavelTiposProjeto: const [tipoFluxoLaminar, tipoPesagem],
+        aplicavelTiposProjeto: const [tipoFluxoLaminar, tipoPesagem, tipoCabineSegurancaBiologica, tipoCapelaExaustao],
       ),
       EnsaioModel(
         tipo: TipoEnsaio.vazaoInsuflacao,
@@ -111,18 +114,19 @@ class EnsaioModel {
         tipo: TipoEnsaio.integridadeFiltros,
         nome: 'Integridade de Filtros',
         ferramentasNecessarias: const ['Fotômetro'],
+        aplicavelTiposProjeto: const [tipoFluxoLaminar, tipoPesagem, tipoCabineSegurancaBiologica, tipoHvac],
       ),
       EnsaioModel(
         tipo: TipoEnsaio.nivelRuido,
         nome: 'Nível de Ruído',
         ferramentasNecessarias: const ['Decibelímetro'],
-        aplicavelTiposProjeto: const [tipoFluxoLaminar, tipoPesagem],
+        aplicavelTiposProjeto: const [tipoFluxoLaminar, tipoPesagem, tipoCabineSegurancaBiologica, tipoCapelaExaustao],
       ),
       EnsaioModel(
         tipo: TipoEnsaio.luminosidade,
         nome: 'Luminosidade',
         ferramentasNecessarias: const ['Luxímetro'],
-        aplicavelTiposProjeto: const [tipoFluxoLaminar, tipoPesagem],
+        aplicavelTiposProjeto: const [tipoFluxoLaminar, tipoPesagem, tipoCabineSegurancaBiologica, tipoCapelaExaustao],
       ),
       EnsaioModel(
         tipo: TipoEnsaio.paralelismoFluxo,
@@ -132,7 +136,7 @@ class EnsaioModel {
       ),
       EnsaioModel(
         tipo: TipoEnsaio.pressao,
-        nome: 'Diferença de Pressão',
+        nome: 'Diferencial de Pressão entre Salas',
         ferramentasNecessarias: const ['Manômetro'],
         aplicavelTiposProjeto: const [tipoHvac],
       ),
@@ -140,18 +144,37 @@ class EnsaioModel {
         tipo: TipoEnsaio.visualizacaoFluxo,
         nome: 'Visualização do Fluxo de Ar',
         ferramentasNecessarias: const ['Máquina de Fumaça'],
-        aplicavelTiposProjeto: const [tipoFluxoLaminar, tipoHvac, tipoPesagem],
+        aplicavelTiposProjeto: const [
+          tipoFluxoLaminar,
+          tipoHvac,
+          tipoPesagem,
+          tipoCabineSegurancaBiologica,
+          tipoCapelaExaustao,
+        ],
+      ),
+      EnsaioModel(
+        tipo: TipoEnsaio.temperaturaUmidade,
+        nome: 'Uniformidade de Temperatura e Umidade',
+        ferramentasNecessarias: const ['Termohigrômetro'],
+        aplicavelTiposProjeto: const [tipoHvac],
       ),
       EnsaioModel(
         tipo: TipoEnsaio.contagemParticulas,
         nome: 'Contagem de Partículas',
         ferramentasNecessarias: const ['Contador de Partículas'],
+        aplicavelTiposProjeto: const [tipoFluxoLaminar, tipoPesagem, tipoCabineSegurancaBiologica, tipoHvac],
+      ),
+      EnsaioModel(
+        tipo: TipoEnsaio.inducaoContaminacao,
+        nome: 'Indução de Contaminação',
+        ferramentasNecessarias: const ['Fotômetro'],
+        aplicavelTiposProjeto: const [tipoCabineSegurancaBiologica],
       ),
       EnsaioModel(
         tipo: TipoEnsaio.recuperacaoParticulas,
         nome: 'Recuperação de Partículas',
         ferramentasNecessarias: const ['Contador de Partículas'],
-        aplicavelGraus: const [GrauSala.a, GrauSala.b, GrauSala.c],
+        // O modelo do cliente aplica a recuperação também em salas grau D.
         aplicavelTiposProjeto: const [tipoHvac],
       ),
       EnsaioModel(

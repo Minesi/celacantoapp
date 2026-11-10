@@ -553,6 +553,12 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
               .aplicavelGraus
               .contains(sala.grau),
         )
+        // HVAC: pressão e visualização só nas salas de maior pressão de algum par.
+        .where(
+          (tipo) => !(_ehHvac &&
+              (tipo == TipoEnsaio.pressao || tipo == TipoEnsaio.visualizacaoFluxo) &&
+              NormaCalculoService.paresDePressao(sala).isEmpty),
+        )
         .toList();
   }
 

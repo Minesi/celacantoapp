@@ -28,7 +28,7 @@ void main() {
   const e2eAndroid = bool.fromEnvironment('E2E_ANDROID');
   const cnpjEmpresaTeste = '11.222.333/0001-81';
   const nomeFantasiaTeste = 'EMPRESA TESTE AUTOMATIZADO';
-  const tipoProjeto = 'Pesagem';
+  const tipoProjeto = 'Cabine de Pesagem';
   // Pontos exigidos por ensaio: ruído e contagem contam dois estados.
   const totalExigido = 25;
   final semCredenciais = emailTeste.isEmpty || senhaTeste.isEmpty;

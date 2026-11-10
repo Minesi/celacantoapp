@@ -22,10 +22,7 @@ class NormaCalculoService {
   /// Fórmula usada para áreas acima do limite coberto pela tabela.
   final int Function(double areaM2)? formulaAcimaDoLimite;
 
-  NormaCalculoService({
-    this.tabelaPontosContagem = const [],
-    this.formulaAcimaDoLimite,
-  });
+  NormaCalculoService({this.tabelaPontosContagem = const [], this.formulaAcimaDoLimite});
 
   /// Nº de pontos de leitura de contagem de partículas exigidos para uma sala.
   /// Retorna null quando a tabela/fórmula ainda não foi configurada.
@@ -37,6 +34,22 @@ class NormaCalculoService {
     }
     return formulaAcimaDoLimite?.call(areaM2);
   }
+
+  /// Aberturas do visor da Capela (abertura %, área m², mínimo e máximo em m/s), da elaboração.
+  static List<Map<String, dynamic>> aberturasDoVisor(SalaModel sala) =>
+      _listaDeMapas(sala.configEnsaios[TipoEnsaio.velocidadeFluxo.name]?['aberturas']);
+
+  /// Pares de salas do HVAC (sala de maior pressão = esta; `menor`, `minimo`, `maximo` em Pa).
+  /// A visualização do fluxo usa os mesmos pares.
+  static List<Map<String, dynamic>> paresDePressao(SalaModel sala) =>
+      _listaDeMapas(sala.configEnsaios[TipoEnsaio.pressao.name]?['pares']);
+
+  static List<Map<String, dynamic>> _listaDeMapas(dynamic valor) => valor is List
+      ? [
+          for (final item in valor)
+            if (item is Map) Map<String, dynamic>.from(item),
+        ]
+      : const [];
 
   static bool ensaioPorFiltro(TipoEnsaio tipo) =>
       tipo == TipoEnsaio.avaliacaoFiltragem ||
@@ -58,8 +71,20 @@ class NormaCalculoService {
       case TipoEnsaio.recuperacaoParticulas:
       case TipoEnsaio.quedaEnergia:
         return 3; // inicial / gerada / final
-      case TipoEnsaio.visualizacaoFluxo:
+      case TipoEnsaio.inducaoContaminacao:
         return 1;
+      case TipoEnsaio.visualizacaoFluxo:
+      case TipoEnsaio.pressao:
+        // HVAC: um ponto por par de salas definido na elaboração.
+        final pares = paresDePressao(sala).length;
+        if (pares > 0) return pares;
+        if (tipo == TipoEnsaio.visualizacaoFluxo) return 1;
+      case TipoEnsaio.temperaturaUmidade:
+        return pontosConfigurados > 0 ? pontosConfigurados : 1;
+      case TipoEnsaio.velocidadeFluxo:
+        // Capela: os pontos se repetem em cada abertura do visor.
+        final aberturas = aberturasDoVisor(sala).length;
+        if (aberturas > 0) return (pontosConfigurados > 0 ? pontosConfigurados : 1) * aberturas;
       default:
         break;
     }
@@ -87,7 +112,9 @@ class NormaCalculoService {
   List<FiltroModel?> filtrosDosPontos(SalaModel sala, TipoEnsaio tipo) {
     final total = pontosExigidos(sala, tipo);
     final unidades = sala.unidadesDeFiltro;
-    if (!ensaioPorFiltro(tipo) || unidades.isEmpty) return List.filled(total, null);
+    if (!ensaioPorFiltro(tipo) || unidades.isEmpty || paresDePressao(sala).isNotEmpty && tipo == TipoEnsaio.pressao) {
+      return List.filled(total, null);
+    }
     if (tipo == TipoEnsaio.velocidadeFluxo) {
       final pontosPorFiltro = int.tryParse(sala.configEnsaios[tipo.name]?['pontos']?.toString() ?? '') ?? 1;
       return [
@@ -103,7 +130,20 @@ class NormaCalculoService {
     if (tipo == TipoEnsaio.recuperacaoParticulas || tipo == TipoEnsaio.quedaEnergia) {
       return const ['Inicial', 'Gerada', 'Final'];
     }
+    if (tipo == TipoEnsaio.inducaoContaminacao) return const ['Penetração no lado limpo (%)'];
+    final pares = paresDePressao(sala);
+    if ((tipo == TipoEnsaio.pressao || tipo == TipoEnsaio.visualizacaoFluxo) && pares.isNotEmpty) {
+      return [for (final par in pares) '${sala.nome} → ${par['menor'] ?? '-'}'];
+    }
     if (tipo == TipoEnsaio.visualizacaoFluxo) return const ['Sentido do fluxo'];
+    final aberturas = aberturasDoVisor(sala);
+    if (tipo == TipoEnsaio.velocidadeFluxo && aberturas.isNotEmpty) {
+      final porAbertura = total ~/ aberturas.length;
+      return List.generate(
+        total,
+        (i) => 'Abertura ${aberturas[i ~/ porAbertura]['abertura'] ?? '-'}% — Ponto ${i % porAbertura + 1}',
+      );
+    }
     final filtros = filtrosDosPontos(sala, tipo);
     return List.generate(total, (i) {
       final filtro = filtros[i];
@@ -119,10 +159,7 @@ class NormaCalculoService {
   }
 
   /// Nº de trocas de ar por hora = soma das vazões medidas (m³/h) / volume da sala (m³).
-  double calcularNumeroTrocasDeAr({
-    required List<double> vazoesPorDifusor,
-    required double volumeSalaM3,
-  }) {
+  double calcularNumeroTrocasDeAr({required List<double> vazoesPorDifusor, required double volumeSalaM3}) {
     if (volumeSalaM3 <= 0) return 0;
     final somaVazoes = vazoesPorDifusor.fold<double>(0, (soma, v) => soma + v);
     return somaVazoes / volumeSalaM3;

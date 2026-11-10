@@ -4,6 +4,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:path/path.dart';
 
 import 'package:celacantoapp/database_helper.dart';
+import 'package:celacantoapp/ensaio_model.dart';
 import 'package:celacantoapp/instrumento_model.dart';
 import 'package:celacantoapp/main.dart';
 import 'package:celacantoapp/relatorio_service.dart';
@@ -48,20 +49,17 @@ void main() {
   });
 
   test('selects the correct Word template for each project type', () {
-    final service = RelatorioService();
-
-    expect(service.templateIdParaProjeto('Fluxo Laminar'), 'fluxo_laminar');
-    expect(
-      service.templateIdParaProjeto('Ar Comprimido'),
-      'modelo_ar_comprimido',
-    );
-    expect(
-      service.templateIdParaProjeto('Cabine de Exaustão'),
-      'modelo_cabine_exaustao',
-    );
-    expect(service.templateIdParaProjeto('HVAC'), 'modelo_relatorio_hvac');
-    expect(service.templateIdParaProjeto('Teste'), 'modelo_teste');
-    expect(service.templateIdParaProjeto('Outro escopo'), 'modelo_teste');
+    expect(RelatorioService.templateIdParaProjeto('Fluxo Laminar'), 'fluxo_laminar');
+    expect(RelatorioService.templateIdParaProjeto('Cabine de Pesagem'), 'pesagem');
+    expect(RelatorioService.templateIdParaProjeto('Pesagem'), 'pesagem');
+    expect(RelatorioService.templateIdParaProjeto('Cabine de Segurança Biológica'), 'csb');
+    expect(RelatorioService.templateIdParaProjeto('Capela de Exaustão'), 'capela');
+    expect(RelatorioService.templateIdParaProjeto('HVAC'), 'hvac');
+    expect(RelatorioService.templateIdParaProjeto('Ar Comprimido'), 'modelo_ar_comprimido');
+    expect(RelatorioService.templateIdParaProjeto('Outro escopo'), 'modelo_teste');
+    for (final tipo in EnsaioModel.tiposDeProjeto) {
+      expect(RelatorioService.usaTemplateCliente(tipo), isTrue, reason: tipo);
+    }
   });
 
   test('keeps tool validity valid through the end of the declared month', () {
