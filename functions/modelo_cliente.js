@@ -344,7 +344,11 @@ function placeholdersDeResultados({ pontosLeitura = [], resultadosEnsaios = [], 
     : numeroParaCalculo(calculoParalelismo);
   saida.cal_res_para = formatarAngulo(maiorAngulo) || '-';
 
-  return { ...saida, ...placeholdersPesagem({ pontosLeitura: pontos, resultadosEnsaios: resultados, salas }) };
+  return {
+    ...saida,
+    ...placeholdersPesagem({ pontosLeitura: pontos, resultadosEnsaios: resultados, salas }),
+    ...placeholdersDosNovosModelos({ pontosLeitura: pontos, resultadosEnsaios: resultados, salas }),
+  };
 }
 
 // Campos do modelo de Pesagem; os do Fluxo Laminar continuam em placeholdersDeResultados.
@@ -628,7 +632,7 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
         .sort(porNumeroDoPonto)
         .map((ponto, indice) => ({
           grupo: `${sala.id}|${estado}`,
-          equipamento: valorTexto(sala.maquina) || valorTexto(sala.nome) || '-',
+          equipamento: valorTexto(sala.nome) || '-',
           area: formatadoOuTraco(sala.area, 2),
           classe: `${limites.classe || '-'} (${rotuloEstado(estado)})`,
           criterio05: textoLimite(limites.max05),
@@ -671,17 +675,7 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
     if (conformes.includes(false)) return false;
     return conformes.every((valor) => valor === true) ? true : null;
   };
-  const ensaiosDoRelatorio = {
-    AVALIACAO: 'avaliacaoFiltragem',
-    VELOCIDADE: 'velocidadeFluxo',
-    INTEGRIDADE: 'integridadeFiltros',
-    RUIDO: 'nivelRuido',
-    LUMINOSIDADE: 'luminosidade',
-    PARALELISMO: 'paralelismoFluxo',
-    CONTAGEM: 'contagemParticulas',
-    VISUALIZACAO: 'visualizacaoFluxo',
-  };
-  for (const [sufixo, tipo] of Object.entries(ensaiosDoRelatorio)) {
+  for (const [sufixo, tipo] of Object.entries(ENSAIO_POR_SUFIXO)) {
     const conforme = conformidadeDoTipo(tipo);
     saida[`marca_conf_${sufixo}`] = conforme === true ? 'X' : '';
     saida[`marca_nconf_${sufixo}`] = conforme === false ? 'X' : '';
@@ -710,17 +704,7 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
   saida.vis_tempo = valorTexto(dadosVisualizacao.tempoDissipacao) || '-';
   saida.vis_resultado = textoConforme(visualizacao ? visualizacao.conforme : null);
 
-  const sufixosExecucao = {
-    AVALIACAO: 'avaliacaoFiltragem',
-    VELOCIDADE: 'velocidadeFluxo',
-    INTEGRIDADE: 'integridadeFiltros',
-    RUIDO: 'nivelRuido',
-    LUMINOSIDADE: 'luminosidade',
-    PARALELISMO: 'paralelismoFluxo',
-    CONTAGEM: 'contagemParticulas',
-    VISUALIZACAO: 'visualizacaoFluxo',
-  };
-  for (const [sufixo, tipo] of Object.entries(sufixosExecucao)) {
+  for (const [sufixo, tipo] of Object.entries(ENSAIO_POR_SUFIXO)) {
     saida[`DATA EXECUCAO ${sufixo}`] = dataDoRegistro(resultadoDoTipo(tipo)?.dataHora);
   }
 
@@ -731,6 +715,236 @@ function dataDoRegistro(valor) {
   if (!valor) return '-';
   const data = typeof valor.toDate === 'function' ? valor.toDate() : new Date(valor);
   return Number.isNaN(data.getTime()) ? '-' : data.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+}
+
+// Sufixo usado nas tags de cada ensaio ({marca_conf_X}, {DATA EXECUCAO X}, {NOME DO INSTRUMENTO_X}).
+const ENSAIO_POR_SUFIXO = Object.freeze({
+  AVALIACAO: 'avaliacaoFiltragem',
+  VELOCIDADE: 'velocidadeFluxo',
+  INTEGRIDADE: 'integridadeFiltros',
+  RUIDO: 'nivelRuido',
+  LUMINOSIDADE: 'luminosidade',
+  PARALELISMO: 'paralelismoFluxo',
+  CONTAGEM: 'contagemParticulas',
+  VISUALIZACAO: 'visualizacaoFluxo',
+  INDUCAO: 'inducaoContaminacao',
+  VAZAO: 'vazaoInsuflacao',
+  PERDA: 'perdaCargaFiltros',
+  PRESSAO: 'pressao',
+  TEMPERATURA: 'temperaturaUmidade',
+  RECUPERACAO: 'recuperacaoParticulas',
+});
+
+// ---------------------------------------------------------------------------------------------
+// Modelos Capela de Exaustão, Cabine de Segurança Biológica e HVAC (Salas Limpas).
+
+// "Cabine de Pesagem" e "Cabine de Segurança Biológica" contêm "cabine": pesagem e CSB vêm antes.
+function templateIdParaProjeto(tipoProjeto) {
+  const tipoNormalizado = String(tipoProjeto || "").trim().toLowerCase();
+  if (tipoNormalizado.includes("fluxo")) return "fluxo_laminar";
+  if (tipoNormalizado.includes("pesagem")) return "pesagem";
+  if (tipoNormalizado.includes("biológica") || tipoNormalizado.includes("biologica") || tipoNormalizado.includes("csb")) return "csb";
+  if (tipoNormalizado.includes("capela")) return "capela";
+  if (tipoNormalizado.includes("hvac")) return "hvac";
+  if (tipoNormalizado.includes("ar comprimido")) return "modelo_ar_comprimido";
+  return "modelo_teste";
+}
+
+// Arquivo de cada modelo em functions/templates (o identificador enviado pelo app não muda).
+const ARQUIVOS_DE_TEMPLATE = Object.freeze({
+  fluxo_laminar: "fluxo_laminar.docx",
+  pesagem: "cabine_de_pesagem.docx",
+  csb: "cabine_de_seguranca_biologica.docx",
+  capela: "capela_de_exausto.docx",
+  hvac: "salas_limpas_areas_produtivas.docx",
+});
+
+// Ordem dos anexos de cada modelo do cliente (condições {#ens_*} e numeração {anexo_*}).
+const ORDENS_DE_ANEXOS = Object.freeze({
+  capela: ["velocidade", "ruido", "luminosidade", "visualizacao", "calibracao", "assinaturas", "conclusao"],
+  csb: ["avaliacaoFiltragem", "velocidade", "integridade", "ruido", "luminosidade", "contagem", "visualizacao",
+    "inducao", "calibracao", "assinaturas", "conclusao"],
+  hvac: ["vazao", "perdaCarga", "integridade", "pressao", "visualizacao", "temperaturaUmidade", "contagem",
+    "recuperacao", "calibracao", "assinaturas", "conclusao"],
+});
+
+function condicoesDoModelo(templateId, projeto = {}) {
+  if (templateId === "pesagem") return condicoesDePesagem(projeto);
+  const ordem = ORDENS_DE_ANEXOS[templateId];
+  if (!ordem) return condicoesDeEnsaios(projeto);
+  const selecionados = new Set(Array.isArray(projeto.ensaiosSelecionados) ? projeto.ensaiosSelecionados : []);
+  const visiveis = { calibracao: true, assinaturas: true, conclusao: true };
+  for (const anexo of ordem) {
+    if (ENSAIO_POR_ANEXO[anexo]) visiveis[anexo] = selecionados.has(ENSAIO_POR_ANEXO[anexo]);
+  }
+  return condicoesDeAnexos(ordem, visiveis);
+}
+
+const formatado = (valor, casas = 2) => (
+  valor === undefined || valor === null || valor === '' || !Number.isFinite(Number(valor))
+    ? '-'
+    : Number(valor).toLocaleString('pt-BR', { maximumFractionDigits: casas })
+);
+
+// Limite como digitado na elaboração, só trocando o ponto por vírgula ("0,50" continua "0,50").
+const textoDoLimite = (valor) => valorTexto(valor).replace('.', ',');
+
+// Critério por faixa: "a a b", "> a" (só mínimo) ou "≤ b" / "< b" (só máximo; estrito quando pedido).
+function faixa(minimo, maximo, { maximoEstrito = false } = {}) {
+  const min = numeroParaCalculo(minimo);
+  const max = numeroParaCalculo(maximo);
+  const simboloMax = maximoEstrito ? '<' : '≤';
+  return {
+    min,
+    max,
+    texto: min !== null && max !== null ? `${textoDoLimite(minimo)} a ${textoDoLimite(maximo)}`
+      : min !== null ? `> ${textoDoLimite(minimo)}`
+        : max !== null ? `${simboloMax} ${textoDoLimite(maximo)}` : '-',
+    atende: (valor) => valor !== null && valor !== undefined
+      && (min === null || (max === null ? valor > min : valor >= min))
+      && (max === null || (maximoEstrito ? valor < max : valor <= max)),
+  };
+}
+
+const conformeOuNao = (ok) => (ok ? 'Conforme' : 'Não conforme');
+
+function placeholdersDosNovosModelos({ pontosLeitura = [], resultadosEnsaios = [], salas = [] } = {}) {
+  const pontos = listaNormalizada(pontosLeitura);
+  const resultados = listaNormalizada(resultadosEnsaios);
+  const listaSalas = salas || [];
+  const doTipo = (tipo, sala) => pontos
+    .filter((ponto) => ponto && ponto.ensaioTipo === tipo && (!sala || !valorTexto(ponto.salaId) || String(ponto.salaId) === String(sala.id)))
+    .sort(porNumeroDoPonto);
+  const resultadoDe = (tipo, sala) => resultados.find((resultado) => resultado && resultado.ensaioTipo === tipo
+    && (!sala || !valorTexto(resultado.salaId) || String(resultado.salaId) === String(sala.id))) || null;
+  const config = (sala, tipo) => (sala && sala.configEnsaios && sala.configEnsaios[tipo]) || {};
+  const saida = {};
+
+  // Capela: velocidade por abertura do visor (aberturas, áreas e critérios definidos na elaboração).
+  const equipamento = listaSalas[0] || {};
+  const configVelocidade = config(equipamento, 'velocidadeFluxo');
+  const aberturas = listaNormalizada(configVelocidade.aberturas);
+  const porAbertura = Math.max(1, Number.parseInt(configVelocidade.pontos, 10) || 1);
+  const pontosVelocidade = doTipo('velocidadeFluxo');
+  const linhasAbertura = aberturas.map((abertura, indice) => {
+    const doGrupo = pontosVelocidade.slice(indice * porAbertura, (indice + 1) * porAbertura);
+    const valores = doGrupo.map((ponto) => numeroParaCalculo(valorPrimarioDoPonto(ponto))).filter((v) => v !== null);
+    const media = mediaNumerica(valores);
+    const criterio = faixa(abertura.minimo, abertura.maximo);
+    const area = numeroParaCalculo(abertura.area);
+    return {
+      abertura: valorTexto(abertura.abertura) || '-',
+      pontos: doGrupo,
+      media: formatado(media),
+      area: formatado(area, 4),
+      vazao: formatado(media !== null && area !== null ? media * area * 3600 : null, 0),
+      criterio: criterio.texto === '-' ? '-' : `${criterio.texto} m/s`,
+      resultado: media === null ? '-' : conformeOuNao(criterio.atende(media)),
+    };
+  });
+  saida.aberturasVelocidade = linhasAbertura.map((linha) => Object.fromEntries(Object.entries(linha).filter(([chave]) => chave !== 'pontos')));
+  saida.aberturaPontos = comMesclagem(linhasAbertura.flatMap((linha, grupo) => linha.pontos.map((ponto, i) => ({
+    grupo, abertura: linha.abertura, ponto: String(i + 1), valor: valorMedido(ponto),
+    media: linha.media, criterio: linha.criterio, resultado: linha.resultado,
+  }))), (linha) => linha.grupo, ['abertura', 'media', 'criterio', 'resultado']);
+  saida.criterio_aberturas = linhasAbertura.map((linha) => `${linha.abertura}%: ${linha.criterio}`).join('; ') || '-';
+
+  // CSB: indução de contaminação (penetração no lado limpo e concentração no lado sujo).
+  const inducao = doTipo('inducaoContaminacao')[0];
+  saida.inducao_penetracao = inducao ? `${valorMedido(inducao)}%` : '-';
+  saida.inducao_concentracao = inducao ? valorMedido(inducao, 'valor5um') : '-';
+
+  // HVAC, teste 1: vazão por difusor, total da sala e número de trocas por hora.
+  saida.vazaoDifusores = comMesclagem(listaSalas.flatMap((sala) => {
+    const doSala = doTipo('vazaoInsuflacao', sala);
+    const valores = doSala.map((ponto) => numeroParaCalculo(valorPrimarioDoPonto(ponto))).filter((v) => v !== null);
+    const total = valores.length ? valores.reduce((soma, v) => soma + v, 0) : null;
+    const volume = numeroParaCalculo(sala.volume);
+    const trocas = total !== null && volume ? total / volume : null;
+    const minimo = numeroParaCalculo(config(sala, 'vazaoInsuflacao').criterio);
+    return doSala.map((ponto, i) => ({
+      sala: valorTexto(sala.nome) || '-', difusor: String(i + 1), vazao: valorMedido(ponto),
+      total: formatado(total, 0), volume: formatado(volume), criterio: minimo === null ? '-' : `≥ ${formatado(minimo)}`,
+      trocas: formatado(trocas, 0),
+      resultado: trocas === null ? '-' : (minimo === null ? 'Informativo' : conformeOuNao(trocas >= minimo)),
+    }));
+  }), (linha) => linha.sala, ['sala', 'total', 'volume', 'criterio', 'trocas', 'resultado']);
+
+  // HVAC, testes 2: perda de carga por filtro da sala.
+  saida.perdaCargaFiltros = comMesclagem(listaSalas.flatMap((sala) => {
+    const unidades = (sala.filtros || []).flatMap((filtro) => Array.from({ length: Number(filtro.quantidade) || 0 }, () => filtro));
+    const maximo = numeroParaCalculo(config(sala, 'perdaCargaFiltros').criterio) ?? 500;
+    return doTipo('perdaCargaFiltros', sala).map((ponto, i) => {
+      const filtro = unidades[i] || {};
+      const valor = numeroParaCalculo(valorPrimarioDoPonto(ponto));
+      return {
+        sala: valorTexto(sala.nome) || '-', filtro: valorTexto(filtro.tipo).toUpperCase() || '-',
+        dimensoes: valorTexto(filtro.dimensoes) || '-', numero: String(i + 1),
+        criterio: `≤ ${formatado(maximo, 0)}`, valor: valorMedido(ponto),
+        resultado: valor === null ? '-' : conformeOuNao(valor <= maximo),
+      };
+    });
+  }), (linha) => linha.sala, ['sala']);
+
+  // HVAC, testes 4 e 5: pares de salas (sala de maior pressão → menor), definidos na elaboração.
+  const pares = listaSalas.flatMap((sala) => listaNormalizada(config(sala, 'pressao').pares)
+    .map((par, i) => ({ sala, par, i })));
+  saida.pressaoPares = pares.map(({ sala, par, i }) => {
+    const ponto = doTipo('pressao', sala)[i];
+    const valor = numeroParaCalculo(valorPrimarioDoPonto(ponto));
+    const criterio = faixa(par.minimo, par.maximo);
+    return {
+      maior: valorTexto(sala.nome) || '-', sentido: '→', menor: valorTexto(par.menor) || '-',
+      criterio: criterio.texto, valor: ponto ? valorMedido(ponto) : '-',
+      resultado: valor === null ? '-' : conformeOuNao(criterio.atende(valor)),
+    };
+  });
+  saida.visualizacaoPares = pares.map(({ sala, par, i }) => {
+    const ponto = doTipo('visualizacaoFluxo', sala)[i];
+    return {
+      maior: valorTexto(sala.nome) || '-', sentido: '→', menor: valorTexto(par.menor) || '-',
+      criterio: 'Sentido do fluxo de ar correto (visual)', resultado: ponto ? valorMedido(ponto) : '-',
+    };
+  });
+
+  // HVAC, teste 6: temperatura (valor principal) e umidade (valor secundário) por ponto de cada sala.
+  saida.temperaturaUmidadeLinhas = comMesclagem(listaSalas.flatMap((sala) => {
+    const doSala = doTipo('temperaturaUmidade', sala);
+    if (doSala.length === 0) return [];
+    const cfg = config(sala, 'temperaturaUmidade');
+    const grandezas = [
+      ['Temperatura (°C)', null, faixa(cfg.temperaturaMin ?? 15, cfg.temperaturaMax ?? 30), '°C'],
+      ['Umidade (%UR)', 'valor5um', faixa(null, cfg.umidadeMax ?? 80, { maximoEstrito: true }), '%UR'],
+    ];
+    return grandezas.flatMap(([grandeza, campo, criterio, unidade]) => {
+      const valores = doSala.map((ponto) => numeroParaCalculo(campo ? ponto[campo] : valorPrimarioDoPonto(ponto)));
+      const media = mediaNumerica(valores);
+      const ok = valores.length > 0 && valores.every((valor) => criterio.atende(valor));
+      return doSala.map((ponto, i) => ({
+        sala: valorTexto(sala.nome) || '-', grupo: `${sala.id}|${grandeza}`, grandeza, ponto: String(i + 1),
+        valor: valorMedido(ponto, campo || undefined), criterio: `${criterio.texto} ${unidade}`,
+        media: formatado(media, 1), resultado: media === null ? '-' : conformeOuNao(ok),
+      }));
+    });
+  }), (linha) => linha.grupo, ['grandeza', 'criterio', 'media', 'resultado']);
+  saida.temperaturaUmidadeLinhas = comMesclagem(saida.temperaturaUmidadeLinhas, (linha) => linha.sala, ['sala']);
+
+  // HVAC, teste 8: recuperação (contagens inicial, gerada e final e tempo para restabelecer).
+  saida.recuperacaoSalas = listaSalas.map((sala) => {
+    const [inicial, gerada, final] = doTipo('recuperacaoParticulas', sala);
+    if (!inicial && !gerada && !final) return null;
+    const resultado = resultadoDe('recuperacaoParticulas', sala);
+    const tempo = numeroParaCalculo(dadosDoResultado(resultado).tempoRecuperacao);
+    const classe = criteriosDoEstado(sala, 'repouso').classe;
+    return {
+      sala: valorTexto(sala.nome) || '-', classe: classe || '-',
+      inicial: valorMedido(inicial), gerada: valorMedido(gerada), final: valorMedido(final),
+      criterio: '≤ 15', tempo: tempo === null ? '-' : formatado(tempo, 1),
+      resultado: tempo === null ? '-' : conformeOuNao(tempo <= 15),
+    };
+  }).filter(Boolean);
+
+  return saida;
 }
 
 // Observações do técnico: cada anexo tem 5 linhas fixas no template ({obs_1}..{obs_5}).
@@ -747,6 +961,12 @@ const ENSAIO_POR_ANEXO = Object.freeze({
   contagem: "contagemParticulas",
   visualizacao: "visualizacaoFluxo",
   paralelismo: "paralelismoFluxo",
+  inducao: "inducaoContaminacao",
+  vazao: "vazaoInsuflacao",
+  perdaCarga: "perdaCargaFiltros",
+  pressao: "pressao",
+  temperaturaUmidade: "temperaturaUmidade",
+  recuperacao: "recuperacaoParticulas",
 });
 
 // Quebra o texto em até 5 linhas de ~100 caracteres (por palavra); o excedente vai para a última.
@@ -810,7 +1030,11 @@ module.exports = {
   LINHAS_OBSERVACAO,
   aplicarMesclagemVertical,
   aplicarObservacoesPorAnexo,
+  ENSAIO_POR_SUFIXO,
   codigoSequencial,
+  condicoesDoModelo,
+  ARQUIVOS_DE_TEMPLATE,
+  templateIdParaProjeto,
   condicoesDeEnsaios,
   condicoesDePesagem,
   linhasDeObservacao,

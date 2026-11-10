@@ -25,8 +25,10 @@ const {
   aplicarMesclagemVertical,
   aplicarObservacoesPorAnexo,
   codigoSequencial,
-  condicoesDeEnsaios,
-  condicoesDePesagem,
+  ENSAIO_POR_SUFIXO,
+  condicoesDoModelo,
+  ARQUIVOS_DE_TEMPLATE,
+  templateIdParaProjeto,
   instrumentosUtilizados,
   normalizarTagsTemplate,
   placeholdersDeResultados,
@@ -248,7 +250,7 @@ exports.enviarRelatorioEmail = functions
     try {
       let buffer;
       let caminho = "";
-      if (templateId === "fluxo_laminar" || templateId === "pesagem") {
+      if (TEMPLATES_DO_CLIENTE.has(templateId)) {
         const projetoParaTemplate = await enriquecerProjetoParaTemplate(projeto, acesso.empresa);
         const gerado = await gerarDocx(templateId, projetoParaTemplate, () => {});
         caminho = gerado.caminho;
@@ -432,19 +434,12 @@ async function enriquecerProjetoParaTemplate(projeto, empresa) {
   };
 }
 
-function templateIdParaProjeto(tipoProjeto) {
-  const tipoNormalizado = String(tipoProjeto || "").trim().toLowerCase();
-  if (tipoNormalizado.includes("fluxo")) return "fluxo_laminar";
-  if (tipoNormalizado.includes("ar comprimido")) return "modelo_ar_comprimido";
-  if (tipoNormalizado.includes("cabine") || tipoNormalizado.includes("capela")) return "modelo_cabine_exaustao";
-  if (tipoNormalizado.includes("hvac")) return "modelo_relatorio_hvac";
-  if (tipoNormalizado.includes("pesagem")) return "pesagem";
-  return "modelo_teste";
-}
+// Tipos com modelo Word do cliente (os demais usam o relatório montado pelo sistema).
+const TEMPLATES_DO_CLIENTE = new Set(Object.keys(ARQUIVOS_DE_TEMPLATE));
 
 async function gerarDocx(templateId, projeto, marcarEtapa) {
   const bucket = getStorage().bucket();
-  const nomeTemplate = `${templateId}.docx`;
+  const nomeTemplate = ARQUIVOS_DE_TEMPLATE[templateId] || `${templateId}.docx`;
   const caminhoLocal = path.join(__dirname, "templates", nomeTemplate);
   let templateBuffer;
 
@@ -574,9 +569,7 @@ async function montarDadosMerge(projeto) {
   aplicarPlaceholdersDeInstrumentos(dados, instrumentos);
   aplicarPlaceholdersDeInstrumentosPorEnsaio(dados, instrumentos);
   aplicarPlaceholdersDeLeituras(dados, projeto.leiturasOcr || [], projeto.tipoProjeto || "");
-  Object.assign(dados, templateIdParaProjeto(projeto.tipoProjeto) === "pesagem"
-    ? condicoesDePesagem(projeto)
-    : condicoesDeEnsaios(projeto));
+  Object.assign(dados, condicoesDoModelo(templateIdParaProjeto(projeto.tipoProjeto), projeto));
   aplicarPlaceholdersDeEnsaios(dados, projeto, {
     salas,
     handlingUnits,
@@ -779,14 +772,7 @@ function aplicarPlaceholdersDeInstrumentos(dados, instrumentosUtilizadosProjeto)
 
 function aplicarPlaceholdersDeInstrumentosPorEnsaio(dados, instrumentosUtilizadosProjeto) {
   const sufixos = {
-    avaliacaoFiltragem: "AVALIACAO",
-    velocidadeFluxo: "VELOCIDADE",
-    integridadeFiltros: "INTEGRIDADE",
-    nivelRuido: "RUIDO",
-    luminosidade: "LUMINOSIDADE",
-    contagemParticulas: "CONTAGEM",
-    visualizacaoFluxo: "VISUALIZACAO",
-    paralelismoFluxo: "PARALELISMO",
+    ...Object.fromEntries(Object.entries(ENSAIO_POR_SUFIXO).map(([sufixo, tipo]) => [tipo, sufixo])),
   };
   for (const [ensaioTipo, sufixo] of Object.entries(sufixos)) {
     const instrumentos = (instrumentosUtilizadosProjeto || []).filter((instrumento) =>

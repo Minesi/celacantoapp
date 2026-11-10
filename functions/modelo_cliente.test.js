@@ -5,11 +5,14 @@ const assert = require("node:assert/strict");
 const PizZip = require("pizzip");
 const Docxtemplater = require("docxtemplater");
 const {
+  ARQUIVOS_DE_TEMPLATE,
   aplicarMesclagemVertical,
   aplicarObservacoesPorAnexo,
   codigoSequencial,
   condicoesDeEnsaios,
   condicoesDePesagem,
+  condicoesDoModelo,
+  templateIdParaProjeto,
   linhasDeObservacao,
   instrumentosUtilizados,
   normalizarTagsTemplate,
@@ -37,7 +40,7 @@ test("numera em sequência somente os anexos visíveis", () => {
 });
 
 function renderizarPesagem(projeto) {
-  const zip = new PizZip(fs.readFileSync(path.join(__dirname, "templates", "pesagem.docx")));
+  const zip = new PizZip(fs.readFileSync(path.join(__dirname, "templates", "cabine_de_pesagem.docx")));
   normalizarTagsTemplate(zip);
   const doc = new Docxtemplater(zip, { paragraphLoop: true, linebreaks: true, nullGetter: () => "" });
   doc.render({ "NOME DO CLIENTE": "CLIENTE", ...placeholdersDeResultados(), ...condicoesDePesagem(projeto) });
@@ -344,7 +347,7 @@ test("modelo Fluxo Laminar cria uma linha por ponto, sem limite, e mescla o nome
 
 test("modelo Pesagem cria uma linha por ponto e mostra só o estado escolhido no ruído", () => {
   const valores = placeholdersDeResultados({ pontosLeitura: pontosDoEquipamento(), salas: [EQUIPAMENTO_FLUXO] });
-  const { texto } = renderizarModeloCompleto("pesagem.docx", {
+  const { texto } = renderizarModeloCompleto("cabine_de_pesagem.docx", {
     ...valores,
     ...condicoesDePesagem({ ensaiosSelecionados: TODOS_OS_ENSAIOS }),
   });
@@ -660,7 +663,7 @@ test("observações limitam a cinco linhas e quebram por palavra", () => {
 
 for (const [template, condicoes] of [
   ["fluxo_laminar.docx", condicoesDeEnsaios],
-  ["pesagem.docx", condicoesDePesagem],
+  ["cabine_de_pesagem.docx", condicoesDePesagem],
 ]) {
   test(`${template} mostra em cada anexo só as observações do próprio ensaio`, () => {
     const texto = renderizarComObservacoes(
@@ -693,4 +696,160 @@ test("código sequencial usa CNPJ + data e hora de criação no horário de Bras
     "12345678000199-20260102-0004",
   );
   assert.equal(codigoSequencial({ id: "PRJ-1" }), "PRJ-1");
+});
+
+// ---------------------------------------------------------------- Capela, CSB e HVAC (modelos do cliente)
+const serieDePontos = (ensaioTipo, quantidade, valor, extra = {}) =>
+  Array.from({ length: quantidade }, (_, i) => ({ ensaioTipo, numeroPonto: i + 1, valor05um: valor, salaId: "S1", ...extra }));
+
+test("tipos de projeto escolhem o modelo do cliente certo", () => {
+  assert.equal(templateIdParaProjeto("Fluxo Laminar"), "fluxo_laminar");
+  assert.equal(templateIdParaProjeto("Cabine de Pesagem"), "pesagem");
+  assert.equal(templateIdParaProjeto("Pesagem"), "pesagem");
+  assert.equal(templateIdParaProjeto("Cabine de Segurança Biológica"), "csb");
+  assert.equal(templateIdParaProjeto("Capela de Exaustão"), "capela");
+  assert.equal(templateIdParaProjeto("HVAC"), "hvac");
+  for (const id of ["fluxo_laminar", "pesagem", "csb", "capela", "hvac"]) {
+    assert.equal(fs.existsSync(path.join(__dirname, "templates", ARQUIVOS_DE_TEMPLATE[id])), true, id);
+  }
+});
+
+test("modelo da Capela mede a velocidade por abertura do visor, com critério e vazão de cada uma", () => {
+  const capela = {
+    id: "S1",
+    nome: "CAP 01",
+    configEnsaios: {
+      velocidadeFluxo: {
+        pontos: "5",
+        aberturas: [
+          { abertura: "30", area: "0,30", minimo: "0,50", maximo: "0,70" },
+          { abertura: "15", area: "0,15", minimo: "0,70" },
+        ],
+      },
+      nivelRuido: { pontos: "5", estado: "repouso" },
+    },
+  };
+  const pontosLeitura = [
+    ...serieDePontos("velocidadeFluxo", 5, "0.68"),
+    ...serieDePontos("velocidadeFluxo", 5, "0.94").map((p, i) => ({ ...p, numeroPonto: i + 6 })),
+    ...serieDePontos("nivelRuido", 5, "65", { estado: "repouso" }),
+    ...serieDePontos("luminosidade", 5, "563"),
+  ];
+  const dados = placeholdersDeResultados({ pontosLeitura, salas: [capela] });
+  assert.deepEqual(dados.aberturasVelocidade.map((l) => [l.abertura, l.media, l.criterio, l.vazao, l.resultado]), [
+    ["30", "0,68", "0,50 a 0,70 m/s", "734", "Conforme"],
+    ["15", "0,94", "> 0,70 m/s", "508", "Conforme"],
+  ]);
+  assert.equal(dados.aberturaPontos.length, 10);
+  const { texto } = renderizarModeloCompleto("capela_de_exausto.docx", {
+    ...dados,
+    ...condicoesDoModelo("capela", { ensaiosSelecionados: ["velocidadeFluxo", "nivelRuido", "luminosidade", "visualizacaoFluxo"] }),
+    "NUMERO OU TAG DO EQUIPAMENTO": "CAP 01",
+  });
+  assert.match(texto, /ANEXO 1 – VELOCIDADE/);
+  assert.match(texto, /ANEXO 4 – VISUALIZAÇÃO/);
+  assert.match(texto, /Anexo 5 – Verificação/);
+  assert.match(texto, /30%: 0,50 a 0,70 m\/s; 15%: (&gt;|>) 0,70 m\/s/);
+  assert.equal(/Vet &amp; Cia|Rene Mattiolli/.test(texto), false);
+  assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
+});
+
+test("modelo da Capela some com os anexos dos ensaios não selecionados e renumera", () => {
+  const { texto } = renderizarModeloCompleto("capela_de_exausto.docx", {
+    ...placeholdersDeResultados(),
+    ...condicoesDoModelo("capela", { ensaiosSelecionados: ["luminosidade"] }),
+  });
+  assert.match(texto, /ANEXO 1 – VERIFICAÇÃO DA INTENSIDADE LUMINOSA/);
+  assert.match(texto, /Anexo 2 – Verificação da Calibração/);
+  assert.doesNotMatch(texto, /NÍVEL DE RUÍDO/);
+});
+
+test("modelo da CSB traz indução de contaminação e contagem só no estado escolhido", () => {
+  const csb = {
+    id: "S1",
+    nome: "CSB 002",
+    filtros: [],
+    configEnsaios: {
+      avaliacaoFiltragem: { pontos: "1", nomeFiltro: "HEPA H13", dimensoesFiltro: "610 x 610 x 78" },
+      velocidadeFluxo: { pontos: "10", nomeFiltro: "HEPA H13", dimensoesFiltro: "610 x 610 x 78" },
+      integridadeFiltros: { pontos: "1", nomeFiltro: "HEPA H13", dimensoesFiltro: "610 x 610 x 78" },
+      nivelRuido: { pontos: "5", estado: "operacao" },
+      contagemParticulas: { pontos: "1", estado: "operacao", classe_operacao: "Grau A" },
+    },
+  };
+  const pontosLeitura = [
+    ...serieDePontos("avaliacaoFiltragem", 1, "286"),
+    ...serieDePontos("velocidadeFluxo", 10, "0.43"),
+    ...serieDePontos("integridadeFiltros", 1, "0.004"),
+    ...serieDePontos("nivelRuido", 5, "76", { estado: "operacao" }),
+    ...serieDePontos("luminosidade", 5, "719"),
+    ...serieDePontos("contagemParticulas", 1, "159", { estado: "operacao", valor5um: "10" }),
+    { ensaioTipo: "inducaoContaminacao", numeroPonto: 1, valor05um: "0.005", valor5um: "12", salaId: "S1" },
+  ];
+  const dados = placeholdersDeResultados({ pontosLeitura, salas: [csb] });
+  assert.equal(dados.inducao_penetracao, "0,005%");
+  assert.equal(dados.inducao_concentracao, "12");
+  const ensaios = ["avaliacaoFiltragem", "velocidadeFluxo", "integridadeFiltros", "nivelRuido", "luminosidade",
+    "contagemParticulas", "visualizacaoFluxo", "inducaoContaminacao"];
+  const { texto } = renderizarModeloCompleto("cabine_de_seguranca_biologica.docx", {
+    ...dados,
+    ...condicoesDoModelo("csb", { ensaiosSelecionados: ensaios }),
+  });
+  assert.match(texto, /ANEXO 8 – INDUÇÃO DE CONTAMINAÇÃO/);
+  assert.match(texto, /12 μg\/l/);
+  assert.match(texto, /Contagem de Partículas Não Viáveis “Em operação”/);
+  assert.doesNotMatch(texto, /“Em repouso”/);
+  assert.equal(texto.split("HEPA H13").length - 1, 4);
+  assert.equal(/Pesagem|ANOVIS|Fluxo Laminar HORIZONTAL/.test(texto), false);
+  assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
+});
+
+test("modelo do HVAC lista vazão por difusor, pares de pressão, temperatura e umidade e recuperação", () => {
+  const salas = [
+    {
+      id: "S1", nome: "Corredor", area: 22.8, volume: 61.56, grau: "D",
+      filtros: [{ tipo: "h14", quantidade: 2, dimensoes: "800 x 395 x 290" }],
+      configEnsaios: {
+        vazaoInsuflacao: { criterio: "12" },
+        pressao: { pares: [{ menor: "Compressão", minimo: "20", maximo: "30" }, { menor: "Externo", minimo: "10" }] },
+        contagemParticulas: { pontos: "1", estado: "repouso", classe_repouso: "Grau D" },
+      },
+    },
+    { id: "S2", nome: "Sala de pesagem", area: 6.9, volume: 18.63, grau: "D", filtros: [], configEnsaios: {} },
+  ];
+  const pontosLeitura = [
+    ...serieDePontos("vazaoInsuflacao", 3, "300"),
+    { ensaioTipo: "vazaoInsuflacao", numeroPonto: 1, valor05um: "365", salaId: "S2" },
+    ...serieDePontos("perdaCargaFiltros", 2, "258"),
+    ...serieDePontos("pressao", 2, "26"),
+    { ensaioTipo: "visualizacaoFluxo", numeroPonto: 1, valor05um: "Conforme", salaId: "S1" },
+    ...serieDePontos("temperaturaUmidade", 2, "18.2", { valor5um: "69.1" }),
+    ...serieDePontos("contagemParticulas", 1, "282990", { estado: "repouso", valor5um: "5516" }),
+    { ensaioTipo: "recuperacaoParticulas", numeroPonto: 1, valor05um: "209854", salaId: "S1" },
+    { ensaioTipo: "recuperacaoParticulas", numeroPonto: 2, valor05um: "42296736", salaId: "S1" },
+    { ensaioTipo: "recuperacaoParticulas", numeroPonto: 3, valor05um: "193523", salaId: "S1" },
+  ];
+  const resultadosEnsaios = [{ ensaioTipo: "recuperacaoParticulas", salaId: "S1", dados: { tempoRecuperacao: "5" } }];
+  const dados = placeholdersDeResultados({ pontosLeitura, resultadosEnsaios, salas });
+  assert.deepEqual(dados.vazaoDifusores.map((l) => [l.difusor, l.vazao]), [["1", "300"], ["2", "300"], ["3", "300"], ["1", "365"]]);
+  assert.equal(dados.vazaoDifusores[0].m_trocas, "[[mescla:inicio]]15");
+  assert.deepEqual(dados.pressaoPares.map((l) => [l.maior, l.menor, l.criterio, l.resultado]), [
+    ["Corredor", "Compressão", "20 a 30", "Conforme"],
+    ["Corredor", "Externo", "> 10", "Conforme"],
+  ]);
+  assert.equal(dados.temperaturaUmidadeLinhas.length, 4);
+  assert.deepEqual(dados.recuperacaoSalas.map((l) => [l.sala, l.classe, l.tempo, l.resultado]), [["Corredor", "Grau D", "5", "Conforme"]]);
+  const ensaios = ["vazaoInsuflacao", "perdaCargaFiltros", "integridadeFiltros", "pressao", "visualizacaoFluxo",
+    "temperaturaUmidade", "contagemParticulas", "recuperacaoParticulas"];
+  const { texto } = renderizarModeloCompleto("salas_limpas_areas_produtivas.docx", {
+    ...dados,
+    ...condicoesDoModelo("hvac", { ensaiosSelecionados: ensaios }),
+    SISTEMA: "HVAC 3",
+  });
+  for (const esperado of ["TESTE 1 - VAZÃO", "TESTE 8 - ENSAIO DE RECUPERAÇÃO", "Anexo 9 – Verificação", "Compressão",
+    "Temperatura (°C)", "Umidade (%UR)", "Grau D (Repouso)", "HVAC 3", "2930"]) {
+    assert.equal(texto.includes(esperado), true, esperado);
+  }
+  assert.equal(/JARRELL|Rene Mattiolli|Willian/.test(texto), false);
+  assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
 });
