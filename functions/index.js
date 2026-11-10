@@ -1000,8 +1000,10 @@ function aplicarPlaceholdersDeEnsaios(dados, projeto, contexto) {
   dados["VALIDADE DO TESTE"] = validadeDoTeste(ultimoTeste, projeto.validadeTestesMeses);
   dados["NOME DO TECNICO"] = contexto.nomeTecnico || projeto.tecnicoEmail || "";
   dados["ASSINATURA ELABORADOR"] = contexto.nomeElaborador || "";
-  dados["NOME DA MAQUINA"] = linhasUnicas(maquinas.map((maquina) => maquina.nome));
-  dados["NUMERO DA MAQUINA"] = linhasUnicas(maquinas.map((maquina) => maquina.numero));
+  // Fora do HVAC não há máquina: título e objetivo usam a identificação do equipamento.
+  const equipamentoSemMaquina = maquinas.length === 0 ? valorTexto(projeto.sistemaNome) : "";
+  dados["NOME DA MAQUINA"] = equipamentoSemMaquina || linhasUnicas(maquinas.map((maquina) => maquina.nome));
+  dados["NUMERO DA MAQUINA"] = equipamentoSemMaquina || linhasUnicas(maquinas.map((maquina) => maquina.numero));
   dados["NOME FILTRO"] = linhasUnicas(filtros.map((filtro) => filtro.tipo));
   dados["MODELO FILTRO"] = linhasUnicas(filtros.map((filtro) => filtro.modelo));
   dados["DIMENSOES FILTRO"] = linhasUnicas(filtros.map((filtro) => filtro.dimensoes));

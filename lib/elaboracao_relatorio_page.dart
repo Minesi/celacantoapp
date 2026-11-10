@@ -624,7 +624,9 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
       );
 
   List<Widget> _camposVisualizacaoPesagem(SalaModel sala) {
-    if (_tipoProjetoSelecionado != EnsaioModel.tipoPesagem) return const [];
+    if (_tipoProjetoSelecionado != EnsaioModel.tipoPesagem && _tipoProjetoSelecionado != EnsaioModel.tipoFluxoLaminar) {
+      return const [];
+    }
     final visual = sala.configEnsaios[TipoEnsaio.visualizacaoFluxo.name] ?? const <String, dynamic>{};
     return [
       _campoTexto(

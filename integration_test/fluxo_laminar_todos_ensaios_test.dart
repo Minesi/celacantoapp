@@ -29,8 +29,6 @@ void main() {
   const cnpjEmpresaTeste = '11.222.333/0001-81';
   const nomeFantasiaTeste = 'EMPRESA TESTE AUTOMATIZADO';
   const tipoProjeto = 'Fluxo Laminar';
-  const nomeMaquina = 'FLUXO-E2E-01';
-  const nomeSala = 'SALA E2E FL';
   final semCredenciais = emailTeste.isEmpty || senhaTeste.isEmpty;
   final dominioTeste = emailTeste.split('@').last.toLowerCase();
   final marca = DateTime.now().millisecondsSinceEpoch;
@@ -364,12 +362,12 @@ void main() {
     await escolherNoDropdown(tester, dropdownsTexto.at(0), nomeFantasiaTeste);
     await escolherNoDropdown(tester, dropdownsTexto.at(1), tipoProjeto);
     await tester.enterText(
-      find.widgetWithText(TextField, 'Área atendida pelo sistema'),
+      find.widgetWithText(TextField, 'Área / local de instalação do equipamento'),
       areaTeste,
     );
     await tester.pump();
 
-    await tocar(tester, find.text('Novo Sistema'));
+    await tocar(tester, find.text('Nova identificação'));
     await waitFor(tester, find.byType(AlertDialog));
     await tester.enterText(
       find.descendant(
@@ -380,28 +378,6 @@ void main() {
     );
     await tocar(tester, find.text('Criar'));
     await waitFor(tester, find.text(nomeSistemaTeste));
-
-    await tocar(tester, find.text('Adicionar'));
-    await waitFor(tester, find.text('Adicionar Máquina (Handling Unit)'));
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Nome/Identificação da Máquina'),
-      nomeMaquina,
-    );
-    await tester.enterText(find.widgetWithText(TextField, 'Qtd.').at(2), '1');
-    await tocar(tester, find.widgetWithText(ElevatedButton, 'Adicionar'));
-    await waitFor(tester, find.textContaining('1× H14'));
-
-    await tocar(tester, find.text('Adicionar Sala'));
-    await waitFor(tester, find.text('Filtros da Sala'));
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Nome da Sala'),
-      nomeSala,
-    );
-    await tester.enterText(find.widgetWithText(TextField, 'Área (m²)'), '10');
-    await tester.enterText(find.widgetWithText(TextField, 'Volume (m³)'), '30');
-    await tester.enterText(find.widgetWithText(TextField, 'Qtd.').first, '1');
-    await tocar(tester, find.widgetWithText(ElevatedButton, 'Adicionar'));
-    await waitFor(tester, find.text('$nomeSala — Grau D'));
 
     const nomesEnsaios = [
       'Avaliação do Sistema de Filtragem',
@@ -419,21 +395,29 @@ void main() {
       await tocar(tester, checkbox);
     }
 
-    final pontosPorFiltro = campoFormulario('Pontos/filtro');
-    expect(pontosPorFiltro, findsOneWidget);
-    await tester.ensureVisible(pontosPorFiltro);
-    await tester.enterText(pontosPorFiltro, '1');
-    final pontosConfig = campoFormulario('Pontos');
-    expect(pontosConfig, findsNWidgets(4));
-    for (var indice = 0; indice < 4; indice++) {
-      final campo = pontosConfig.at(indice);
-      await tester.ensureVisible(campo);
-      await tester.enterText(campo, '1');
+    Future<void> preencherTodos(Finder campos, int quantidade, String valor) async {
+      expect(campos, findsNWidgets(quantidade));
+      for (var indice = 0; indice < quantidade; indice++) {
+        await tester.ensureVisible(campos.at(indice));
+        await tester.enterText(campos.at(indice), valor);
+        await tester.pump();
+      }
     }
+
+    // Um ponto em cada ensaio (a visualização não pede quantidade).
+    await preencherTodos(campoFormulario('Pontos'), 7, '1');
+    // Avaliação, velocidade e integridade: um único filtro por ensaio.
+    await preencherTodos(campoFormulario('Filtro'), 3, 'HEPA H14');
+    await preencherTodos(campoFormulario('Dimensões do filtro (mm)'), 3, '1250 x 730');
+    // Estados: ruído só em operação; contagem em repouso e operação, Grau B nos dois.
+    await escolherNoDropdown(tester, dropdownComRotulo('Estado').at(0), 'Operação');
+    await escolherNoDropdown(tester, dropdownComRotulo('Estado').at(1), 'Repouso e Operação');
+    await escolherNoDropdown(tester, dropdownComRotulo('Classificação (Repouso)'), 'Grau B');
+    await escolherNoDropdown(tester, dropdownComRotulo('Classificação (Operação)'), 'Grau B');
     await capturar(
       tester,
       'elaboracao_oito_ensaios',
-      'Elaboração com os oito ensaios e um H14',
+      'Elaboração do equipamento com os oito ensaios e o filtro HEPA H14',
     );
 
     await tocar(tester, find.text('Concluir Elaboração'));
@@ -465,16 +449,19 @@ void main() {
     );
     final salas = await db.getSalasComFiltrosPorProjeto(projetoId);
     final handlingUnits = await db.getHandlingUnitsPorProjeto(projetoId);
-    expect(handlingUnits.single['nome'], nomeMaquina);
-    expect(salas.single['nome'], nomeSala);
-    expect((salas.single['filtros'] as List).single['tipo'], 'h14');
-    expect((salas.single['filtros'] as List).single['quantidade'], 1);
+    expect(handlingUnits, isEmpty);
+    expect(salas.single['nome'], nomeSistemaTeste);
     final configEnsaios = Map<String, dynamic>.from(
       salas.single['configEnsaios'] as Map,
     );
     expect(configEnsaios['velocidadeFluxo']['pontos'].toString(), '1');
+    expect(configEnsaios['velocidadeFluxo']['nomeFiltro'], 'HEPA H14');
+    expect(configEnsaios['nivelRuido']['estado'], 'operacao');
+    expect(configEnsaios['contagemParticulas']['estado'], 'ambos');
+    expect(configEnsaios['contagemParticulas']['classe_repouso'], 'Grau B');
+    expect(configEnsaios['contagemParticulas']['criterioMax_operacao'].toString(), '352000');
     anotar(
-      'Projeto $projetoId pronto para campo com oito ensaios, uma sala e um H14',
+      'Projeto $projetoId pronto para campo: equipamento único, oito ensaios e filtro HEPA H14',
     );
 
     await tocar(tester, find.text('Utilização do Relatório'));
@@ -515,21 +502,14 @@ void main() {
     anotar('Sete tipos de instrumento vinculados para os oito ensaios');
 
     const dadosEnsaios = [
-      ('Avaliação do Sistema de Filtragem', '0.45', 'Filtro 1 (H14)', false),
-      ('Velocidade e Uniformidade do Fluxo de Ar', '0.46', 'Ponto 1', false),
-      ('Integridade de Filtros', '0.006', 'Filtro 1 (H14)', false),
-      ('Nível de Ruído', '60', 'Ponto 1', false),
-      ('Luminosidade', '500', 'Ponto 1', false),
-      ('Paralelismo do Fluxo de Ar', '3', 'Ponto 1', true),
-      (
-        'Visualização do Fluxo de Ar',
-        'Fluxo descendente conforme',
-        'Sentido do fluxo',
-        true,
-      ),
+      ('Avaliação do Sistema de Filtragem', '0.45', 'Ponto 1'),
+      ('Velocidade e Uniformidade do Fluxo de Ar', '0.46', 'Ponto 1'),
+      ('Integridade de Filtros', '0.006', 'Ponto 1'),
+      ('Nível de Ruído', '60', 'Ponto 1'),
+      ('Luminosidade', '500', 'Ponto 1'),
     ];
     var realizados = 0;
-    for (final (nome, valor, rotulo, exigeFoto) in dadosEnsaios) {
+    for (final (nome, valor, rotulo) in dadosEnsaios) {
       realizados++;
       await executarEnsaio(
         tester,
@@ -537,9 +517,30 @@ void main() {
         valor: valor,
         rotulo: rotulo,
         realizadosDepois: realizados,
-        exigeFoto: exigeFoto,
       );
     }
+    // Paralelismo: L 1000 mm e X 52,4 mm resultam em 3°.
+    await tocar(tester, find.widgetWithText(ActionChip, 'Paralelismo do Fluxo de Ar (0/1)'));
+    await waitFor(tester, find.text('Concluir Ensaio'));
+    await preencherResultado(tester, 'L (mm) — Ponto 1', '1000');
+    await preencherResultado(tester, 'X (mm) — Ponto 1', '52.4');
+    await anexarFoto(tester);
+    await tocar(tester, find.text('Concluir Ensaio'));
+    await waitFor(tester, find.text('Testes realizados: 6 de 9'));
+
+    // Visualização: as duas verificações do fluxo e o tempo de dissipação.
+    await tocar(tester, find.widgetWithText(ActionChip, 'Visualização do Fluxo de Ar (0/1)'));
+    await waitFor(tester, find.text('Concluir Ensaio'));
+    for (final verificacao in const [
+      '1 - O sentido do fluxo de ar é para o interior do fluxo',
+      '2 - Não houve escape de ar do interior do fluxo',
+    ]) {
+      await escolherNoDropdown(tester, dropdownComRotulo(verificacao), 'Conforme');
+    }
+    await preencherResultado(tester, 'Tempo de dissipação (segundos)', '12');
+    await anexarFoto(tester);
+    await tocar(tester, find.text('Concluir Ensaio'));
+    await waitFor(tester, find.text('Testes realizados: 7 de 9'));
 
     await tocar(tester, find.text('Contagem de Partículas (0/2)'));
     await waitFor(tester, find.text('Concluir Ensaio'));
@@ -762,10 +763,11 @@ void main() {
     expect(fimContagem, greaterThan(inicioContagem));
     final textoContagem = texto.substring(inicioContagem, fimContagem);
     for (final esperado in [
-      'D (Repouso)',
+      'Grau B (Repouso)',
       '100',
       '5',
-      'D (Operação)',
+      'Grau B (Operação)',
+      '352000',
       '120',
       '6',
     ]) {
@@ -778,9 +780,9 @@ void main() {
     for (final esperado in [
       nomeEmpresaNuvem,
       areaTeste,
-      nomeMaquina,
-      nomeSala,
-      'H14',
+      nomeSistemaTeste,
+      'HEPA H14',
+      '1250 x 730',
       tags['Manômetro']!,
       tags['Contador de Partículas']!,
     ]) {
@@ -793,9 +795,9 @@ void main() {
       '6',
       'Conforme',
       '3°',
-      'Fluxo descendente conforme',
+      '12 segundos',
       '0,46',
-      '0,006%',
+      '0,006',
     ]) {
       expect(
         texto,
@@ -824,10 +826,17 @@ void main() {
       isFalse,
       reason: 'DOCX com placeholder sem substituição',
     );
-    expect(texto, contains(projetoId));
+    // Cabeçalho com o código sequencial: CNPJ (só dígitos) + data e hora de criação.
+    expect(texto, contains('11222333000181-'));
     expect(texto, isNot(contains('REGISTRO ESTRUTURADO DOS ENSAIOS')));
+    // Ruído só em operação e Tabela de teste com a classe escolhida.
+    expect(texto, contains('classe de limpeza “Grau B”'));
+    final inicioRuido = texto.indexOf('ANEXO 4');
+    final textoRuido = texto.substring(inicioRuido, texto.indexOf('ANEXO 5', inicioRuido));
+    expect(textoRuido, contains('Operação'));
+    expect(textoRuido, isNot(contains('Repouso')));
     anotar(
-      'DOCX final contém os oito ensaios, instrumentos, sala, valores e estados da Contagem',
+      'DOCX final contém os oito ensaios, equipamento, filtro, valores e estados escolhidos',
     );
   }, skip: semCredenciais);
 }

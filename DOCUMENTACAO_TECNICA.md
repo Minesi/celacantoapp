@@ -1,6 +1,6 @@
 # Documentação Técnica — Celacantoapp
 
-> Última atualização: 2026-08-14. Este documento descreve como o app funciona, como as partes se
+> Última atualização: 2026-11-10. Este documento descreve como o app funciona, como as partes se
 > interligam e quais pontos merecem atenção. Mantenha-o atualizado conforme o código evoluir.
 
 ## 1. Visão geral
@@ -131,6 +131,52 @@ graph TD
   Para permitir sincronização tardia, o backend aceita a reconciliação por até 30 dias após a expiração
   do pedido, sem ampliar o prazo de uso offline no dispositivo.
 
+### 4.7 Elaboração por equipamento (`elaboracao_relatorio_page.dart`)
+Ajustes da reunião de 2026-10-29 com a cliente.
+- **Só o HVAC** mantém a estrutura máquina → sala → filtro. Fluxo Laminar, Pesagem, Capela e CSB são
+  um **único equipamento**: 1 projeto = 1 equipamento, identificado no campo "Equipamento / Sistema"
+  (ex.: "Fluxo Laminar 1", "HVAC 3") e criado na própria elaboração.
+- Internamente o equipamento é uma `SalaModel` sem `handlingUnitId` nem filtros, renomeada com a
+  identificação ao salvar. As funções que decidem "HVAC ou equipamento" olham para `tipoProjeto` (app)
+  ou para a ausência de máquina/filtros (`ehEquipamento` em `functions/criterios_contagem.js`).
+- A configuração de cada ensaio fica em `configEnsaios[<tipo>]` (JSON):
+
+  | Chave | Uso |
+  |---|---|
+  | `pontos` | quantidade de pontos, sem máximo (recuperação/queda = 3 e visualização = 1 são fixos) |
+  | `nomeFiltro`, `dimensoesFiltro` | filtro único do ensaio fora do HVAC (avaliação, velocidade, integridade); as dimensões dão área e vazão |
+  | `estado` | `repouso`, `operacao` ou `ambos` — só Contagem e Ruído; ausente = os dois |
+  | `classe_<estado>` | Contagem: `Grau A`–`Grau D` (IN 35) ou `ISO 5`–`ISO 8` |
+  | `criterioMax_<estado>`, `criterioMax5um_<estado>` | limites de 0,5 µm e 5 µm (pré-preenchidos pela classe, editáveis) |
+  | `mediaEsperada`, `localizacoes`, `criterio` | velocidade e critério livre |
+  | `tipoFumaca`, `sentidoFluxo` | visualização (Pesagem e Fluxo Laminar) |
+
+- Limites da Contagem: `lib/criterios_contagem.dart` com espelho em `functions/criterios_contagem.js`
+  (mesma tabela; mudar os dois juntos). Grau D em operação não tem limite na IN 35 (impresso "-").
+- Pontos exigidos em campo = `pontos` × número de estados escolhidos
+  (`NormaCalculoService.pontosExigidosParaExecucao`, espelhado em `relatorio_documento.js`).
+- Pesagem e Fluxo Laminar usam em campo os mesmos campos próprios de visualização (duas verificações
+  e tempo de dissipação) e de paralelismo (L e X por ponto, ângulo calculado).
+- "Resumo do teste" e observações do técnico: no máximo 5 linhas (`lib/limite_observacoes.dart` e
+  `LINHAS_OBSERVACAO` no backend).
+
+### 4.8 Modelos Word do cliente (`functions/templates/`, `functions/modelo_cliente.js`)
+- `fluxo_laminar.docx` e `pesagem.docx` têm **uma linha por ponto** em cada tabela de resultados
+  (laços `{#avaliacaoFiltros}`, `{#velocidadePontos}`, `{#velocidadeFiltros}`, `{#integridadeFiltros}`,
+  `{#ruidoPontos}`, `{#luminosidadePontos}`, `{#contagemPontos}`/`{#contagemLinhas}`,
+  `{#paralelismoPontos}`), sem quantidade máxima.
+- Colunas repetidas por grupo (nome do filtro, estado, média, critério, resultado) usam campos `m_<campo>`
+  gerados por `comMesclagem`: o valor vai só na primeira linha do grupo e as demais recebem um marcador.
+  Depois do render, `aplicarMesclagemVertical` troca os marcadores por `<w:vMerge>`, então o nome do
+  filtro aparece **uma única vez** em célula mesclada.
+- Ruído e Contagem mostram apenas os estados escolhidos; a "Tabela de teste" tem uma linha por estado
+  (`{#contagemTeste}`) com a classificação escolhida.
+- `{CODIGO SEQUENCIAL}` = CNPJ (só dígitos) + data e hora de criação do projeto em Brasília
+  (`codigoSequencial`, ex.: `11222333000181-20261108-1430`). Revisado/Aprovado ficam em branco.
+- Fora do HVAC, `{NOME DA MAQUINA}`/`{NUMERO DA MAQUINA}` usam a identificação do equipamento.
+- Para editar um modelo: mantenha cada tag inteira dentro de um único trecho de texto do Word e rode
+  `npm test` em `functions/` (os testes renderizam os dois modelos e falham com tag sem dado).
+
 ## 5. Pontos de atenção
 
 > Itens de estilo/lint (imports não usados, duplicação de lógica, `BuildContext` após `await`, senhas
@@ -188,7 +234,7 @@ graph TD
 Nomes de coleções centralizados em [firestore_colecoes.dart](lib/firestore_colecoes.dart) — sempre
 usar essa classe em vez de strings soltas.
 
-## 7. Banco local (SQLite, `celacanto_local_database.db`, versão 9)
+## 7. Banco local (SQLite, `celacanto_local_database.db`, versão 10)
 
 - `usuarios(id PK, nome, cpf, email UNIQUE, senha [sempre NULL desde v4], perfil, dominio_empresa)`
 - `empresas(cnpj PK, razaoSocial, nomeFantasia, dominio_empresa)`
@@ -216,6 +262,11 @@ item sobre o fallback offline).
 - **excel / csv / file_picker / share_plus** — exportação/importação em massa de ferramentas.
 
 ## 9. Histórico de manutenção relevante
+
+- 2026-11: ajustes da reunião de 2026-10-29 (branch `ajustes-reuniao-2026-10-29`), em fases:
+  relatórios sem supervisor e com código sequencial; elaboração por equipamento com pontos livres,
+  estados de medição e classificação IN 35/ISO; modelos Word com uma linha por ponto e filtro em célula
+  mesclada; campos de visualização/paralelismo da Pesagem estendidos ao Fluxo Laminar (ver 4.7 e 4.8).
 
 - 2026-08-14: revisão de 7 tópicos de estilo/lint (lógica duplicada, senhas em texto puro, código
   morto, tratamento de erro silencioso, `BuildContext` após `await`, strings mágicas, duplicação do

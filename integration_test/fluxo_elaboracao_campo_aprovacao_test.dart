@@ -35,8 +35,6 @@ void main() {
   const cnpjEmpresaTeste = '11.222.333/0001-81';
   const nomeFantasiaTeste = 'EMPRESA TESTE AUTOMATIZADO';
   const tipoProjeto = 'Fluxo Laminar';
-  const nomeMaquina = 'FLUXO-01';
-  const nomeSala = 'SALA 01';
   const tagFotometro = 'FOT-9001';
   const tagManometro = 'MAN-9001';
   final marca = DateTime.now().millisecondsSinceEpoch;
@@ -211,46 +209,28 @@ void main() {
     final dropdownsTexto = find.byType(DropdownButtonFormField<String>);
     await escolherNoDropdown(tester, dropdownsTexto.at(0), nomeFantasiaTeste);
     await escolherNoDropdown(tester, dropdownsTexto.at(1), tipoProjeto);
-    await tester.enterText(find.widgetWithText(TextField, 'Área atendida pelo sistema'), areaTeste);
+    await tester.enterText(find.widgetWithText(TextField, 'Área / local de instalação do equipamento'), areaTeste);
     await tester.pump();
 
-    await tocar(tester, find.text('Novo Sistema'));
+    // Fora do HVAC o projeto é um único equipamento: sem máquinas nem salas na elaboração.
+    expect(find.text('Adicionar Sala'), findsNothing);
+    expect(find.text('Máquinas (Handling Units)'), findsNothing);
+    await tocar(tester, find.text('Nova identificação'));
     await waitFor(tester, find.byType(AlertDialog));
     await tester.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), nomeSistemaTeste);
     await tocar(tester, find.text('Criar'));
     await waitFor(tester, find.text(nomeSistemaTeste));
-
-    await tocar(tester, find.text('Adicionar Sala'));
-    await waitFor(tester, find.text('Cadastre primeiro a máquina que atende a sala.'));
-    anotar('Sala não pode ser criada sem máquina');
-
-    await tocar(tester, find.text('Adicionar'));
-    await waitFor(tester, find.text('Adicionar Máquina (Handling Unit)'));
-    await tester.enterText(find.widgetWithText(TextField, 'Nome/Identificação da Máquina'), nomeMaquina);
-    // Linhas padrão do editor: G4, F9, H14.
-    await tester.enterText(find.widgetWithText(TextField, 'Qtd.').at(2), '2');
-    await aguardar(tester, const Duration(milliseconds: 300));
-    await capturar(tester, 'modal_maquina', 'Máquina $nomeMaquina com 2× H14');
-    await tocar(tester, find.widgetWithText(ElevatedButton, 'Adicionar'));
-    await waitFor(tester, find.textContaining('2× H14'));
-
-    await tocar(tester, find.text('Adicionar Sala'));
-    await waitFor(tester, find.text('Filtros da Sala'));
-    await tester.enterText(find.widgetWithText(TextField, 'Nome da Sala'), nomeSala);
-    await tester.enterText(find.widgetWithText(TextField, 'Área (m²)'), '10');
-    await tester.enterText(find.widgetWithText(TextField, 'Volume (m³)'), '30');
-    await tester.enterText(find.widgetWithText(TextField, 'Qtd.').first, '2');
-    await aguardar(tester, const Duration(milliseconds: 300));
-    await capturar(tester, 'modal_sala', 'Sala $nomeSala com os 2 filtros H14 da máquina alocados');
-    await tocar(tester, find.widgetWithText(ElevatedButton, 'Adicionar'));
-    await waitFor(tester, find.text('$nomeSala — Grau D'));
+    anotar('Equipamento $nomeSistemaTeste criado na elaboração, sem máquinas nem salas');
 
     // Só Integridade: Contagem de Partículas exige foto, indisponível no Windows.
+    // Quantidade de pontos livre e um único filtro informado no próprio ensaio.
     await tocar(tester, find.text('Integridade de Filtros').first);
     await aguardar(tester, const Duration(milliseconds: 500));
-    expect(find.text('Filtro 1 (H14)'), findsWidgets);
-    expect(find.text('Filtro 2 (H14)'), findsWidgets);
-    await capturar(tester, 'elaboracao_completa', 'Prévia com Integridade de Filtros em 2 pontos H14');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Pontos'), '2');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Filtro'), 'HEPA H14');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Dimensões do filtro (mm)'), '1250 x 730');
+    await aguardar(tester, const Duration(milliseconds: 300));
+    await capturar(tester, 'elaboracao_completa', 'Integridade de Filtros em 2 pontos do filtro HEPA H14');
 
     await tocar(tester, find.text('Concluir Elaboração'));
     try {
@@ -268,13 +248,15 @@ void main() {
     expect(projeto['tipoProjeto'], tipoProjeto);
     final salas = await db.getSalasComFiltrosPorProjeto(projetoId);
     final handlingUnits = await db.getHandlingUnitsPorProjeto(projetoId);
-    expect(handlingUnits.single['nome'], nomeMaquina);
-    expect(salas.single['nome'], nomeSala);
-    expect(salas.single['handlingUnitId'], handlingUnits.single['id']);
-    final filtrosSala = salas.single['filtros'] as List;
-    expect(filtrosSala.single['tipo'], 'h14');
-    expect(filtrosSala.single['quantidade'], 2);
-    anotar('Projeto $projetoId pronto para campo com máquina, sala e 2 H14 alocados');
+    expect(handlingUnits, isEmpty);
+    expect(salas.single['nome'], nomeSistemaTeste);
+    final configIntegridade = Map<String, dynamic>.from(
+      (salas.single['configEnsaios'] as Map)['integridadeFiltros'] as Map,
+    );
+    expect(configIntegridade['pontos'].toString(), '2');
+    expect(configIntegridade['nomeFiltro'], 'HEPA H14');
+    expect(configIntegridade['dimensoesFiltro'], '1250 x 730');
+    anotar('Projeto $projetoId pronto para campo: equipamento único, 2 pontos e filtro HEPA H14');
 
     // --- CAMPO ---
     await tocar(tester, find.text('Utilização do Relatório'));
@@ -317,20 +299,20 @@ void main() {
 
     await tocar(tester, botaoEnsaio);
     await waitFor(tester, find.text('Concluir Ensaio'));
-    await tester.enterText(find.widgetWithText(TextField, 'Filtro 1 (H14)'), '0.005');
+    await tester.enterText(find.widgetWithText(TextField, 'Ponto 1'), '0.005');
     await tocar(tester, find.text('Encerrar Incompleto (requer supervisor)'));
     await waitFor(tester, find.text('Teste Incompleto'));
     expect(find.text('Código do autenticador'), findsOneWidget);
     anotar('Encerramento incompleto exige liberação do supervisor; cancelado');
     await tocar(tester, find.text('Cancelar'));
 
-    await tester.enterText(find.widgetWithText(TextField, 'Filtro 2 (H14)'), '0.008');
+    await tester.enterText(find.widgetWithText(TextField, 'Ponto 2'), '0.008');
     await escolherNoDropdown(
       tester,
       find.byType(DropdownButtonFormField<bool?>),
       'Conforme',
     );
-    await capturar(tester, 'campo_execucao', 'Integridade: 2 pontos H14 preenchidos');
+    await capturar(tester, 'campo_execucao', 'Integridade: 2 pontos do HEPA H14 preenchidos');
     await tocar(tester, find.text('Concluir Ensaio'));
     await waitFor(tester, find.text('Testes realizados: 2 de 2'));
     await aguardarStatus('emRevisao');
@@ -344,8 +326,7 @@ void main() {
     expect(historicoCampo.any((h) => h['campo'].toString().startsWith('liberacao')), isFalse);
     final pontos = await db.getPontosLeituraPorProjeto(projetoId);
     expect(pontos.map((p) => p['valor05um']).toSet(), {'0.005', '0.008'});
-    expect(pontos.every((p) => (p['filtroId']?.toString() ?? '').isNotEmpty), isTrue);
-    anotar('Status em revisão; 2 pontos gravados e vinculados aos filtros');
+    anotar('Status em revisão; 2 pontos gravados');
 
     // --- REVISÃO E APROVAÇÃO ---
     // Execução usa seta própria para voltar à lista; a lista volta à home pelo BackButton padrão.
@@ -431,7 +412,7 @@ void main() {
     final arquivo = File('$downloads/Downloads/Celacanto/Relatorio_$projetoId.docx');
     expect(arquivo.existsSync(), isTrue, reason: 'Relatório não encontrado em ${arquivo.path}');
     final texto = textoDoDocx(arquivo);
-    for (final esperado in [nomeEmpresaNuvem, areaTeste, nomeMaquina]) {
+    for (final esperado in [nomeEmpresaNuvem, areaTeste, nomeSistemaTeste]) {
       expect(texto, contains(esperado), reason: 'DOCX sem "$esperado"');
     }
     expect(
@@ -439,9 +420,12 @@ void main() {
       isTrue,
       reason: 'DOCX sem técnico/revisor',
     );
-    for (final esperado in ['REGISTRO ESTRUTURADO DOS ENSAIOS', nomeSala, 'Filtro 1 (H14)', 'Filtro 2 (H14)']) {
-      expect(texto, contains(esperado), reason: 'DOCX sem tabela escalável "$esperado"');
+    // Integridade: uma linha por ponto e o nome do filtro uma única vez (célula mesclada).
+    expect('HEPA H14'.allMatches(texto).length, 1, reason: 'Filtro deve aparecer uma vez na integridade');
+    for (final esperado in ['1250 x 730', '0,006', '0,008']) {
+      expect(texto, contains(esperado), reason: 'DOCX sem "$esperado" na tabela de integridade');
     }
+    expect(texto, isNot(contains('REGISTRO ESTRUTURADO DOS ENSAIOS')));
     expect(RegExp(r'\{[A-ZÀ-Ú ]+\}').hasMatch(texto), isFalse, reason: 'DOCX com placeholder sem substituição');
     anotar('DOCX ${arquivo.path}: cliente, área, equipamento e técnico preenchidos');
 
@@ -466,8 +450,7 @@ void main() {
 
     for (final (descricao, valor) in [
       ('ferramenta (TAG do Fotômetro)', tagFotometro),
-      ('sala', nomeSala),
-      ('leituras do campo', '0.006'),
+      ('leituras do campo', '0,006'),
     ]) {
       anotar(
         texto.contains(valor) ? 'DOCX contém $descricao' : 'DOCX sem $descricao: o modelo Fluxo Laminar não tem placeholder para isso',

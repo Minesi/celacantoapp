@@ -162,6 +162,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('Anexar Foto de Evidência'), findsOneWidget);
+    await tester.ensureVisible(find.text('Anexar Foto de Evidência'));
     await tester.tap(find.text('Anexar Foto de Evidência'));
     await tester.pumpAndSettle();
 
@@ -204,6 +205,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Conforme').last);
     await tester.pump();
+    await tester.ensureVisible(find.text('Anexar Foto de Evidência'));
     await tester.tap(find.text('Anexar Foto de Evidência'));
     await tester.pumpAndSettle();
     final concluir = find.text('Concluir Ensaio');
@@ -233,6 +235,7 @@ void main() {
     await _escolherOpcao(tester, _dropdownComRotulo(_verificacaoPesagem1), 'Conforme');
     await _escolherOpcao(tester, _dropdownComRotulo(_verificacaoPesagem2), 'Conforme');
     await tester.enterText(_campoComRotulo('Tempo de dissipação (segundos)'), '30');
+    await tester.ensureVisible(find.text('Anexar Foto de Evidência'));
     await tester.tap(find.text('Anexar Foto de Evidência'));
     await tester.pumpAndSettle();
     final concluir = find.text('Concluir Ensaio');
@@ -261,6 +264,7 @@ void main() {
     await _escolherOpcao(tester, _dropdownComRotulo(_verificacaoPesagem1), 'Conforme');
     await _escolherOpcao(tester, _dropdownComRotulo(_verificacaoPesagem2), 'Não conforme');
     await tester.enterText(_campoComRotulo('Tempo de dissipação (segundos)'), '30');
+    await tester.ensureVisible(find.text('Anexar Foto de Evidência'));
     await tester.tap(find.text('Anexar Foto de Evidência'));
     await tester.pumpAndSettle();
     final concluir = find.text('Concluir Ensaio');
@@ -269,6 +273,68 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(projetoService.resultados.single.conforme, isFalse);
+  });
+
+  testWidgets('visualização do Fluxo Laminar registra as verificações do fluxo e o tempo de dissipação', (tester) async {
+    final database = _FakeExecucaoDatabase();
+    final projetoService = _FakeExecucaoProjetoService();
+    await tester.pumpWidget(_app(
+      ensaio: _ensaioVisualizacao(),
+      sala: _sala(tipo: TipoEnsaio.visualizacaoFluxo),
+      database: database,
+      projetoService: projetoService,
+      tipoProjeto: EnsaioModel.tipoFluxoLaminar,
+      capturadorFoto: (_) async => 'foto-fake.jpg',
+    ));
+    await tester.pump();
+
+    await _escolherOpcao(tester, _dropdownComRotulo('1 - O sentido do fluxo de ar é para o interior do fluxo'), 'Conforme');
+    await _escolherOpcao(tester, _dropdownComRotulo('2 - Não houve escape de ar do interior do fluxo'), 'Conforme');
+    await tester.enterText(_campoComRotulo('Tempo de dissipação (segundos)'), '12');
+    await tester.ensureVisible(find.text('Anexar Foto de Evidência'));
+    await tester.tap(find.text('Anexar Foto de Evidência'));
+    await tester.pumpAndSettle();
+    final concluir = find.text('Concluir Ensaio');
+    await tester.ensureVisible(concluir);
+    await tester.tap(concluir);
+    await tester.pumpAndSettle();
+
+    final resultado = projetoService.resultados.single;
+    expect(resultado.conforme, isTrue);
+    expect(resultado.dados['verificacoesVisualizacao'], [true, true]);
+    expect(resultado.dados['tempoDissipacao'], '12');
+  });
+
+  testWidgets('paralelismo do Fluxo Laminar também calcula o ângulo por L e X', (tester) async {
+    final database = _FakeExecucaoDatabase();
+    final projetoService = _FakeExecucaoProjetoService();
+    await tester.pumpWidget(_app(
+      ensaio: EnsaioModel(
+        tipo: TipoEnsaio.paralelismoFluxo,
+        nome: 'Paralelismo do Fluxo de Ar',
+        ferramentasNecessarias: const ['Máquina de Fumaça'],
+      ),
+      sala: _sala(tipo: TipoEnsaio.paralelismoFluxo),
+      database: database,
+      projetoService: projetoService,
+      tipoProjeto: EnsaioModel.tipoFluxoLaminar,
+      capturadorFoto: (_) async => 'foto-fake.jpg',
+    ));
+    await tester.pump();
+
+    await tester.enterText(find.bySemanticsLabel('L (mm) — Ponto 1'), '900');
+    await tester.enterText(find.bySemanticsLabel('X (mm) — Ponto 1'), '100');
+    await tester.pump();
+    await tester.ensureVisible(find.text('Anexar Foto de Evidência'));
+    await tester.tap(find.text('Anexar Foto de Evidência'));
+    await tester.pumpAndSettle();
+    final concluir = find.text('Concluir Ensaio');
+    await tester.ensureVisible(concluir);
+    await tester.tap(concluir);
+    await tester.pumpAndSettle();
+
+    expect(database.pontos.single['valor05um'], '6.34');
+    expect(projetoService.resultados.single.conforme, isTrue);
   });
 
   testWidgets('velocidade da Pesagem usa o critério da média e calcula a vazão do filtro', (tester) async {
@@ -316,6 +382,7 @@ void main() {
     await tester.enterText(find.bySemanticsLabel('L (mm) — Ponto 1'), '900');
     await tester.enterText(find.bySemanticsLabel('X (mm) — Ponto 1'), '225');
     await tester.pump();
+    await tester.ensureVisible(find.text('Anexar Foto de Evidência'));
     await tester.tap(find.text('Anexar Foto de Evidência'));
     await tester.pumpAndSettle();
     final concluir = find.text('Concluir Ensaio');

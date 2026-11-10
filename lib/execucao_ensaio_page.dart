@@ -31,10 +31,11 @@ typedef EnviadorEvidencia =
       required String caminhoStorage,
     });
 
-const _verificacoesVisualizacaoPesagem = [
-  '1 - O sentido do fluxo de ar é para o interior da cabine',
-  '2 - Não houve escape de ar do interior da cabine',
-];
+// Verificações da visualização impressas nos modelos da Pesagem (cabine) e do Fluxo Laminar (fluxo).
+List<String> _verificacoesVisualizacaoDo(String local) => [
+      '1 - O sentido do fluxo de ar é para o interior $local',
+      '2 - Não houve escape de ar do interior $local',
+    ];
 
 class ResultadoExecucaoEnsaio {
   final bool completo;
@@ -120,8 +121,12 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
   bool get _permiteValorNegativo => widget.ensaio.tipo == TipoEnsaio.pressao;
   bool get _resultadoTextual => widget.ensaio.tipo == TipoEnsaio.visualizacaoFluxo;
   bool get _ehPesagem => widget.tipoProjeto == EnsaioModel.tipoPesagem;
-  bool get _ehVisualizacaoPesagem => _ehPesagem && widget.ensaio.tipo == TipoEnsaio.visualizacaoFluxo;
-  bool get _ehParalelismoPesagem => _ehPesagem && widget.ensaio.tipo == TipoEnsaio.paralelismoFluxo;
+  // Pesagem e Fluxo Laminar usam os mesmos campos próprios de visualização (verificações e tempo
+  // de dissipação) e de paralelismo (L e X por ponto), que preenchem as tabelas dos dois modelos.
+  bool get _temCamposDeCabine =>
+      _ehPesagem || widget.tipoProjeto == EnsaioModel.tipoFluxoLaminar;
+  bool get _ehVisualizacaoPesagem => _temCamposDeCabine && widget.ensaio.tipo == TipoEnsaio.visualizacaoFluxo;
+  bool get _ehParalelismoPesagem => _temCamposDeCabine && widget.ensaio.tipo == TipoEnsaio.paralelismoFluxo;
   bool get _ehPesagemComCamposProprios => _ehVisualizacaoPesagem || _ehParalelismoPesagem;
   bool get _usaLeituraPorCamera =>
       widget.ensaio.tipo != TipoEnsaio.paralelismoFluxo && !_resultadoTextual;
@@ -375,7 +380,9 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
             padding: const EdgeInsets.only(top: 8),
             child: DropdownButtonFormField<bool?>(
               initialValue: _verificacoesVisualizacao[i],
-              decoration: InputDecoration(labelText: _verificacoesVisualizacaoPesagem[i]),
+              decoration: InputDecoration(
+                labelText: _verificacoesVisualizacaoDo(_ehPesagem ? 'da cabine' : 'do fluxo')[i],
+              ),
               items: const [
                 DropdownMenuItem<bool?>(value: null, child: Text('Selecione')),
                 DropdownMenuItem<bool?>(value: true, child: Text('Conforme')),
@@ -449,7 +456,22 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
 
   ResultadoValidacaoEnsaio _validarPontos() {
     final resultado = _validarPontosPadrao();
-    if (!_ehPesagem) return resultado;
+    if (!_ehPesagem) {
+      // Fluxo Laminar: visualização e paralelismo usam os mesmos campos (e regras) da Pesagem.
+      if (_ehVisualizacaoPesagem) {
+        return ResultadoValidacaoEnsaio(
+          erros: resultado.erros,
+          conforme: RegrasPesagem.visualizacaoConforme(_verificacoesVisualizacao),
+        );
+      }
+      if (_ehParalelismoPesagem) {
+        return ResultadoValidacaoEnsaio(
+          erros: resultado.erros,
+          conforme: RegrasPesagem.paralelismoConforme(_numerosDosControllers(_controllersPrincipais)),
+        );
+      }
+      return resultado;
+    }
     final conforme = switch (widget.ensaio.tipo) {
       TipoEnsaio.velocidadeFluxo => RegrasPesagem.velocidadeConforme(_numerosDosControllers(_controllersPrincipais)),
       TipoEnsaio.visualizacaoFluxo => RegrasPesagem.visualizacaoConforme(_verificacoesVisualizacao),

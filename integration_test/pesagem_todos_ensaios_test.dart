@@ -29,8 +29,6 @@ void main() {
   const cnpjEmpresaTeste = '11.222.333/0001-81';
   const nomeFantasiaTeste = 'EMPRESA TESTE AUTOMATIZADO';
   const tipoProjeto = 'Pesagem';
-  const nomeMaquina = 'PESAGEM-E2E-01';
-  const nomeSala = 'SALA E2E PESAGEM';
   // Pontos exigidos por ensaio: ruído e contagem contam dois estados.
   const totalExigido = 25;
   final semCredenciais = emailTeste.isEmpty || senhaTeste.isEmpty;
@@ -354,12 +352,12 @@ void main() {
     await escolherNoDropdown(tester, dropdownsTexto.at(0), nomeFantasiaTeste);
     await escolherNoDropdown(tester, dropdownsTexto.at(1), tipoProjeto);
     await tester.enterText(
-      find.widgetWithText(TextField, 'Área atendida pelo sistema'),
+      find.widgetWithText(TextField, 'Área / local de instalação do equipamento'),
       areaTeste,
     );
     await tester.pump();
 
-    await tocar(tester, find.text('Novo Sistema'));
+    await tocar(tester, find.text('Nova identificação'));
     await waitFor(tester, find.byType(AlertDialog));
     await tester.enterText(
       find.descendant(
@@ -370,36 +368,6 @@ void main() {
     );
     await tocar(tester, find.text('Criar'));
     await waitFor(tester, find.text(nomeSistemaTeste));
-
-    await tocar(tester, find.text('Adicionar'));
-    await waitFor(tester, find.text('Adicionar Máquina (Handling Unit)'));
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Nome/Identificação da Máquina'),
-      nomeMaquina,
-    );
-    await tester.enterText(find.widgetWithText(TextField, 'Qtd.').at(2), '1');
-    // Dimensões em mm do H14: o editor da sala copia o filtro da máquina (área e vazão dos anexos 2 e 7).
-    await waitFor(tester, find.widgetWithText(TextField, 'Dimensões'));
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Dimensões').first,
-      '610x610',
-    );
-    await tocar(tester, find.widgetWithText(ElevatedButton, 'Adicionar'));
-    await waitFor(tester, find.textContaining('1× H14'));
-
-    await tocar(tester, find.text('Adicionar Sala'));
-    await waitFor(tester, find.text('Filtros da Sala'));
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Nome da Sala'),
-      nomeSala,
-    );
-    await tester.enterText(find.widgetWithText(TextField, 'Área (m²)'), '10');
-    await tester.enterText(find.widgetWithText(TextField, 'Volume (m³)'), '30');
-    // Grau C ativa os limites de contagem da Pesagem (anexo 7).
-    await escolherNoDropdown(tester, dropdownComRotulo('Grau'), 'Grau C');
-    await tester.enterText(find.widgetWithText(TextField, 'Qtd.').first, '1');
-    await tocar(tester, find.widgetWithText(ElevatedButton, 'Adicionar'));
-    await waitFor(tester, find.text('$nomeSala — Grau C'));
 
     const nomesEnsaios = [
       'Avaliação do Sistema de Filtragem',
@@ -419,18 +387,14 @@ void main() {
 
     await preencherCampo(
       tester,
-      campoFormulario('Pontos/filtro'),
-      '1',
-    );
-    await preencherCampo(
-      tester,
       campoFormulario('Média esperada (m/s)'),
       '0,45',
     );
-    // Campos "Pontos" na ordem das linhas de ensaio: ruído, luminosidade, paralelismo, visualização.
+    // Campos "Pontos" na ordem do catálogo: avaliação, velocidade, integridade, ruído,
+    // luminosidade, paralelismo e contagem (a visualização não pede quantidade).
     final pontosConfig = campoFormulario('Pontos');
-    expect(pontosConfig, findsNWidgets(4));
-    const pontosPorEnsaio = ['5', '5', '4', '1'];
+    expect(pontosConfig, findsNWidgets(7));
+    const pontosPorEnsaio = ['1', '1', '1', '5', '5', '4', '1'];
     for (var indice = 0; indice < pontosPorEnsaio.length; indice++) {
       await preencherCampo(
         tester,
@@ -438,10 +402,23 @@ void main() {
         pontosPorEnsaio[indice],
       );
     }
+    // Um único filtro por ensaio; as dimensões dão a área e a vazão do anexo 2.
+    for (final (rotulo, valor) in const [('Filtro', 'HEPA H14'), ('Dimensões do filtro (mm)', '610x610')]) {
+      final campos = campoFormulario(rotulo);
+      expect(campos, findsNWidgets(3));
+      for (var indice = 0; indice < 3; indice++) {
+        await preencherCampo(tester, campos.at(indice), valor);
+      }
+    }
+    // Ruído e contagem nos dois estados; contagem Grau C (IN 35).
+    await escolherNoDropdown(tester, dropdownComRotulo('Estado').at(0), 'Repouso e Operação');
+    await escolherNoDropdown(tester, dropdownComRotulo('Estado').at(1), 'Repouso e Operação');
+    await escolherNoDropdown(tester, dropdownComRotulo('Classificação (Repouso)'), 'Grau C');
+    await escolherNoDropdown(tester, dropdownComRotulo('Classificação (Operação)'), 'Grau C');
     await capturar(
       tester,
       'elaboracao_oito_ensaios',
-      'Elaboração da Pesagem com os oito ensaios, sala Grau C e um H14',
+      'Elaboração da Pesagem com os oito ensaios, Grau C e o filtro HEPA H14',
     );
 
     await tocar(tester, find.text('Concluir Elaboração'));
@@ -468,17 +445,18 @@ void main() {
     );
     final salas = await db.getSalasComFiltrosPorProjeto(projetoId);
     final handlingUnits = await db.getHandlingUnitsPorProjeto(projetoId);
-    expect(handlingUnits.single['nome'], nomeMaquina);
-    expect(salas.single['nome'], nomeSala);
-    expect(salas.single['grau'], 'c');
-    expect((salas.single['filtros'] as List).single['dimensoes'], '610x610');
+    expect(handlingUnits, isEmpty);
+    expect(salas.single['nome'], nomeSistemaTeste);
     final configEnsaios = Map<String, dynamic>.from(
       salas.single['configEnsaios'] as Map,
     );
     expect(configEnsaios['nivelRuido']['pontos'].toString(), '5');
+    expect(configEnsaios['nivelRuido']['estado'], 'ambos');
     expect(configEnsaios['velocidadeFluxo']['mediaEsperada'].toString(), '0,45');
+    expect(configEnsaios['velocidadeFluxo']['dimensoesFiltro'], '610x610');
+    expect(configEnsaios['contagemParticulas']['classe_operacao'], 'Grau C');
     anotar(
-      'Projeto $projetoId pronto para campo com a Pesagem, oito ensaios, sala Grau C e um H14',
+      'Projeto $projetoId pronto para campo com a Pesagem, oito ensaios, Grau C e o filtro HEPA H14',
     );
 
     await tocar(tester, find.text('Utilização do Relatório'));
@@ -520,19 +498,19 @@ void main() {
 
     // Avaliação: perda de carga do filtro (Pa), conforme manual.
     await abrirEnsaio(tester, 'Avaliação do Sistema de Filtragem (0/1)');
-    await preencherCampo(tester, campoPorRotulo('Filtro 1 (H14)'), '250');
+    await preencherCampo(tester, campoPorRotulo('Ponto 1'), '250');
     await selecionarConforme(tester);
     await concluirEnsaio(tester, 1);
 
     // Velocidade: média 0,46 m/s, dentro de 0,36–0,54 e desvio zero.
     await abrirEnsaio(tester, 'Velocidade e Uniformidade do Fluxo de Ar (0/1)');
-    await preencherCampo(tester, campoPorRotulo('F1 (H14) — Ponto 1'), '0,46');
+    await preencherCampo(tester, campoPorRotulo('Ponto 1'), '0,46');
     await selecionarConforme(tester);
     await concluirEnsaio(tester, 2);
 
     // Integridade: concentração 0,006% (limite 0,01%) e resultado parcial conforme.
     await abrirEnsaio(tester, 'Integridade de Filtros (0/1)');
-    await preencherCampo(tester, campoPorRotulo('Filtro 1 (H14)'), '0,006');
+    await preencherCampo(tester, campoPorRotulo('Ponto 1'), '0,006');
     for (final parcial in const [
       'Assentamento do filtro',
       'Estrutura do filtro',
@@ -805,7 +783,7 @@ void main() {
 
     // Valores calculados e medidos em cada anexo.
     for (final esperado in const [
-      '0,460', // velocidade média (anexo 2)
+      '0,46', // velocidade média (anexo 2)
       '0,3721', // área do filtro 610x610 mm (anexo 2)
       '616,2', // vazão em m³/h (anexo 2)
       '0,006', // concentração (anexo 3)
@@ -823,16 +801,17 @@ void main() {
     for (final esperado in [
       nomeEmpresaNuvem,
       areaTeste,
-      nomeMaquina,
-      nomeSala,
-      'H14',
+      nomeSistemaTeste,
+      'HEPA H14',
+      'Grau C (Repouso)',
+      'Grau C (Operação)',
       tags['Manômetro']!,
       tags['Contador de Partículas']!,
     ]) {
       expect(texto, contains(esperado), reason: 'DOCX sem "$esperado"');
     }
-    // Código do projeto fica no cabeçalho das páginas (header2/header4 do modelo).
-    expect(texto, contains(projetoId));
+    // Cabeçalho com o código sequencial: CNPJ (só dígitos) + data e hora de criação.
+    expect(texto, contains('11222333000181-'));
     expect(
       RegExp(r'\{[A-ZÀ-Ú0-9_ .#/-]+\}').hasMatch(texto),
       isFalse,
@@ -849,7 +828,7 @@ void main() {
       reason: 'Evidências não publicadas no Firebase Storage (upload negado)',
     );
     anotar(
-      'DOCX da Pesagem contém os anexos, instrumentos, sala, valores e sem placeholders',
+      'DOCX da Pesagem contém os anexos, instrumentos, equipamento, valores e sem placeholders',
     );
   }, skip: semCredenciais);
 }
