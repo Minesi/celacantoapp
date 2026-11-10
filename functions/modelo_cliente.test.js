@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const PizZip = require("pizzip");
 const Docxtemplater = require("docxtemplater");
 const {
+  aplicarMesclagemVertical,
   aplicarObservacoesPorAnexo,
   codigoSequencial,
   condicoesDeEnsaios,
@@ -19,7 +20,7 @@ function renderizarFluxoLaminar(projeto) {
   const zip = new PizZip(fs.readFileSync(path.join(__dirname, "templates", "fluxo_laminar.docx")));
   normalizarTagsTemplate(zip);
   const doc = new Docxtemplater(zip, { paragraphLoop: true, linebreaks: true, nullGetter: () => "" });
-  doc.render({ "NOME DO CLIENTE": "CLIENTE", ...condicoesDeEnsaios(projeto) });
+  doc.render({ "NOME DO CLIENTE": "CLIENTE", ...placeholdersDeResultados(), ...condicoesDeEnsaios(projeto) });
   const xml = doc.getZip().file("word/document.xml").asText();
   return xml.replace(/<[^>]+>/g, "");
 }
@@ -39,7 +40,7 @@ function renderizarPesagem(projeto) {
   const zip = new PizZip(fs.readFileSync(path.join(__dirname, "templates", "pesagem.docx")));
   normalizarTagsTemplate(zip);
   const doc = new Docxtemplater(zip, { paragraphLoop: true, linebreaks: true, nullGetter: () => "" });
-  doc.render({ "NOME DO CLIENTE": "CLIENTE", ...condicoesDePesagem(projeto) });
+  doc.render({ "NOME DO CLIENTE": "CLIENTE", ...placeholdersDeResultados(), ...condicoesDePesagem(projeto) });
   const xml = doc.getZip().file("word/document.xml").asText();
   return xml.replace(/<[^>]+>/g, "");
 }
@@ -182,19 +183,10 @@ test("separa resultados de velocidade, integridade e paralelismo", () => {
     ],
   });
 
-  assert.equal(dados.res_vel, "0,46");
-  assert.equal(dados.cal_res_vel, "12,5%");
-  assert.equal(dados.res_media_vel, "0,46");
-  assert.equal(dados.cal_res_media_vel, "12,5%");
-  assert.equal(dados.cal_res_int, "0,006%");
-  assert.equal(dados.res_para, "3");
+  assert.deepEqual(dados.velocidadePontos.map((linha) => [linha.ponto, linha.valor, linha.media]), [["1", "0,46", "0,46"]]);
+  assert.equal(dados.integridadeFiltros[0].valor, "0,006");
+  assert.deepEqual(dados.paralelismoPontos.map((linha) => linha.angulo), ["3", "5"]);
   assert.equal(dados.cal_res_para, "5°");
-  assert.equal(dados.cal_res_para_1, "3°");
-  assert.equal(dados.cal_res_para_2, "5°");
-  assert.equal(dados.res_vel_p1_f1, "0,46");
-  assert.equal(dados.res_vel_p1_f2, "-");
-  assert.equal(dados.res_vel.includes("|"), false);
-  assert.equal(dados.cal_res_vel.includes("|"), false);
 });
 
 test("modelo Fluxo Laminar com 1 teste mostra apenas a integridade", () => {
@@ -252,17 +244,22 @@ test("modelo Fluxo Laminar usa tags exclusivas para cada resultado", () => {
   const cabecalho = zip.file("word/header1.xml").asText();
 
   for (const tag of [
-    "{res_vel}",
-    "{cal_res_vel}",
-    "{res_media_vel}",
-    "{cal_res_media_vel}",
-    "{res_int}",
-    "{cal_res_int}",
-    "{res_vis}",
-    "{res_para}",
+    "{#avaliacaoFiltros}",
+    "{#velocidadePontos}",
+    "{#velocidadeFiltros}",
+    "{#integridadeFiltros}",
+    "{#ruidoPontos}",
+    "{#luminosidadePontos}",
+    "{#contagemPontos}",
+    "{#contagemTeste}",
+    "{#paralelismoPontos}",
     "{cal_res_para}",
   ]) {
-    assert.match(documento, new RegExp(tag.replace(/[{}]/g, "\\$&")), tag);
+    assert.equal(documento.includes(tag), true, tag);
+  }
+  // Nenhuma tabela de pontos com quantidade fixa nem classe fixa na Tabela de teste.
+  for (const fixa of ["{res_ruido_1}", "{res_lum_1}", "{res_cont_1_05}", "{res_vel_p1_f1}", "{ponto_aval_1}", "{GRAU1}", "Grau B", "310/1"]) {
+    assert.equal(documento.includes(fixa), false, fixa);
   }
   assert.match(cabecalho, /\{CODIGO SEQUENCIAL\}/);
   for (const tagAntiga of ["{RESULTADO}", "{CALCULO RESULTADO}", "{Resultado 1}", "{Calculo resultado 1}"]) {
@@ -272,49 +269,90 @@ test("modelo Fluxo Laminar usa tags exclusivas para cada resultado", () => {
   assert.equal((documento.match(/<w:pageBreakBefore\/>/g) || []).length >= 11, true);
 });
 
-test("modelo Fluxo Laminar renderiza unidades e codigo nos campos corretos", () => {
-  const zip = new PizZip(fs.readFileSync(path.join(__dirname, "templates", "fluxo_laminar.docx")));
+function renderizarModeloCompleto(template, dados) {
+  const zip = new PizZip(fs.readFileSync(path.join(__dirname, "templates", template)));
   normalizarTagsTemplate(zip);
-  const pontosLeitura = [
-    { ensaioTipo: "avaliacaoFiltragem", filtroIndice: "1", valor05um: "0.45" },
-    { ensaioTipo: "velocidadeFluxo", filtroIndice: "1", valor05um: "0.46" },
-    { ensaioTipo: "integridadeFiltros", filtroIndice: "1", valor05um: "0.006" },
-    { ensaioTipo: "nivelRuido", valor05um: "60" },
-    { ensaioTipo: "luminosidade", valor05um: "500" },
-    { ensaioTipo: "contagemParticulas", valor05um: "100", valor5um: "5", estado: "repouso" },
-    { ensaioTipo: "contagemParticulas", valor05um: "120", valor5um: "6", estado: "operacao" },
-    { ensaioTipo: "visualizacaoFluxo", valor05um: "Fluxo descendente conforme" },
-    { ensaioTipo: "paralelismoFluxo", valor05um: "3" },
-    { ensaioTipo: "paralelismoFluxo", valor05um: "5" },
-  ];
-  const valores = placeholdersDeResultados({
-    pontosLeitura,
-    resultadosEnsaios: [{ ensaioTipo: "velocidadeFluxo", dados: { media: "0.46", desvioPadraoRelativo: "12.5" } }],
-  });
   const doc = new Docxtemplater(zip, { paragraphLoop: true, linebreaks: true, nullGetter: () => "" });
-  doc.render({
-    ...condicoesDeEnsaios({
-      ensaiosSelecionados: [
-        "avaliacaoFiltragem",
-        "velocidadeFluxo",
-        "integridadeFiltros",
-        "nivelRuido",
-        "luminosidade",
-        "contagemParticulas",
-        "visualizacaoFluxo",
-        "paralelismoFluxo",
-      ],
-    }),
-    "CODIGO SEQUENCIAL": "PRJ-TESTE-001",
+  doc.render(dados);
+  const mescladas = aplicarMesclagemVertical(doc.getZip());
+  const xml = doc.getZip().file("word/document.xml").asText();
+  return { xml, texto: xml.replace(/<[^>]+>/g, ""), mescladas, zip: doc.getZip() };
+}
+
+const TODOS_OS_ENSAIOS = [
+  "avaliacaoFiltragem",
+  "velocidadeFluxo",
+  "integridadeFiltros",
+  "nivelRuido",
+  "luminosidade",
+  "contagemParticulas",
+  "visualizacaoFluxo",
+  "paralelismoFluxo",
+];
+
+const EQUIPAMENTO_FLUXO = {
+  id: "S1",
+  nome: "FLUXO LAMINAR 1",
+  filtros: [],
+  configEnsaios: {
+    avaliacaoFiltragem: { pontos: "2", nomeFiltro: "HEPA-UNICO", dimensoesFiltro: "1250 x 730" },
+    velocidadeFluxo: { pontos: "7", nomeFiltro: "HEPA-UNICO", dimensoesFiltro: "1250 x 730" },
+    integridadeFiltros: { pontos: "2", nomeFiltro: "HEPA-UNICO", dimensoesFiltro: "1250 x 730" },
+    nivelRuido: { pontos: "6", estado: "operacao" },
+    luminosidade: { pontos: "8" },
+    contagemParticulas: { pontos: "4", estado: "repouso", classe_repouso: "ISO 5" },
+  },
+};
+
+function pontosDoEquipamento() {
+  const serie = (ensaioTipo, quantidade, valor, extra = {}) =>
+    Array.from({ length: quantidade }, (_, i) => ({ ensaioTipo, numeroPonto: i + 1, valor05um: valor, salaId: "S1", ...extra }));
+  return [
+    ...serie("avaliacaoFiltragem", 2, "120"),
+    ...serie("velocidadeFluxo", 7, "0.46"),
+    ...serie("integridadeFiltros", 2, "0.004"),
+    ...serie("nivelRuido", 6, "61", { estado: "operacao" }),
+    ...serie("luminosidade", 8, "777"),
+    ...serie("contagemParticulas", 4, "4321", { estado: "repouso", valor5um: "0" }),
+    ...serie("paralelismoFluxo", 5, "3"),
+  ];
+}
+
+test("modelo Fluxo Laminar cria uma linha por ponto, sem limite, e mescla o nome do filtro", () => {
+  const valores = placeholdersDeResultados({ pontosLeitura: pontosDoEquipamento(), salas: [EQUIPAMENTO_FLUXO] });
+  const { xml, texto, mescladas } = renderizarModeloCompleto("fluxo_laminar.docx", {
     ...valores,
+    ...condicoesDeEnsaios({ ensaiosSelecionados: TODOS_OS_ENSAIOS }),
+    "CODIGO SEQUENCIAL": "PRJ-TESTE-001",
   });
-  const documento = doc.getZip().file("word/document.xml").asText().replace(/<[^>]+>/g, "");
-  const cabecalho = doc.getZip().file("word/header1.xml").asText().replace(/<[^>]+>/g, "");
-  for (const esperado of ["0,46", "12,5%", "Cálculo: 12,5%", "0,006%", "3°", "5°", "Fluxo descendente conforme"]) {
-    assert.equal(documento.includes(esperado), true, esperado);
-  }
-  assert.equal(cabecalho.includes("PRJ-TESTE-001"), true);
-  assert.equal(documento.includes("REGISTRO ESTRUTURADO DOS ENSAIOS"), false);
+  // O nome do filtro aparece uma vez por ensaio (avaliação, velocidade, vazão, integridade).
+  assert.equal(texto.split("HEPA-UNICO").length - 1, 4);
+  assert.equal(mescladas > 0, true);
+  assert.match(xml, /<w:vMerge w:val="restart"\/>/);
+  assert.equal(texto.includes("[[mescla"), false);
+  // 8 pontos de luminosidade e 6 de ruído, só em operação; contagem só em repouso, com a classe escolhida.
+  assert.equal(texto.split("777").length - 1, 9); // 8 pontos + média
+  assert.equal(texto.split("61").length - 1 >= 6, true);
+  assert.match(texto, /Opera\u00e7\u00e3o/);
+  assert.match(texto, /Contagem de Partículas Não Viáveis “Em repouso”/);
+  assert.doesNotMatch(texto, /Contagem de Partículas Não Viáveis “Em operação”/);
+  assert.match(texto, /classe de limpeza “ISO 5”/);
+  assert.match(texto, /ISO 5 \(Repouso\)/);
+  assert.equal(texto.split("4321").length - 1, 4);
+  assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
+});
+
+test("modelo Pesagem cria uma linha por ponto e mostra só o estado escolhido no ruído", () => {
+  const valores = placeholdersDeResultados({ pontosLeitura: pontosDoEquipamento(), salas: [EQUIPAMENTO_FLUXO] });
+  const { texto } = renderizarModeloCompleto("pesagem.docx", {
+    ...valores,
+    ...condicoesDePesagem({ ensaiosSelecionados: TODOS_OS_ENSAIOS }),
+  });
+  assert.equal(texto.split("HEPA-UNICO").length - 1, 4);
+  assert.equal(texto.split("777").length - 1, 9); // 8 pontos + média
+  assert.doesNotMatch(texto, /Repouso.{0,40}61/);
+  assert.equal(texto.includes("[[mescla"), false);
+  assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
 });
 
 test("modelo Fluxo Laminar repete a linha de calibração uma vez por instrumento", () => {
@@ -358,6 +396,7 @@ test("placeholders do Pesagem separam o ruído por estado e calculam vazão e in
       { ensaioTipo: "nivelRuido", numeroPonto: 1, estado: "repouso", valor05um: "70" },
       { ensaioTipo: "nivelRuido", numeroPonto: 1, estado: "operacao", valor05um: "72" },
       { ensaioTipo: "integridadeFiltros", numeroPonto: 1, valor05um: "0.005" },
+      { ensaioTipo: "paralelismoFluxo", numeroPonto: 1, valor05um: "14.04" },
     ],
     resultadosEnsaios: [
       { ensaioTipo: "velocidadeFluxo", dados: { vazaoPorFiltro: [{ mediaMs: 0.46, areaM2: 0.9125, vazaoM3h: 1511.1 }] } },
@@ -377,14 +416,11 @@ test("placeholders do Pesagem separam o ruído por estado e calculam vazão e in
     ],
   });
 
-  assert.equal(dados.res_ruido_rep_1, "70");
-  assert.equal(dados.res_ruido_op_1, "72");
-  assert.equal(dados.media_ruido_op, "72");
-  assert.equal(dados.media_f_1, "0,46");
-  assert.equal(dados.area_f_1, "0,9125");
-  assert.equal(dados.vaz_f_1, "1.511,1");
-  assert.equal(dados.vaz_f_2, "-");
-  assert.equal(dados.int_resultado_1, "Conforme");
+  assert.deepEqual(dados.ruidoPontos.map((linha) => [linha.estado, linha.valor, linha.media]), [
+    ["Repouso", "70", "70"],
+    ["Operação", "72", "72"],
+  ]);
+  assert.equal(dados.integridadeFiltros[0].resultado, "Conforme");
   assert.equal(dados.int_parcial_estrutura, "Não conforme");
   assert.equal(dados.int_acao_troca, "X");
   assert.equal(dados.int_acao_aperto, "");
@@ -393,8 +429,8 @@ test("placeholders do Pesagem separam o ruído por estado e calculam vazão e in
   assert.equal(dados.vis_1, "Conforme");
   assert.equal(dados.vis_tempo, "12");
   assert.equal(dados.vis_resultado, "Conforme");
-  assert.equal(dados.par_L_1, "900");
-  assert.equal(dados.par_X_1, "225");
+  assert.equal(dados.paralelismoPontos[0].L, "900");
+  assert.equal(dados.paralelismoPontos[0].X, "225");
 });
 
 test("data de execução do Pesagem usa o fuso de São Paulo", () => {
@@ -413,10 +449,12 @@ test("avaliação da Pesagem gera uma linha por unidade de filtro com perda e re
     ],
     salas: [{ filtros: [{ tipo: "H14", quantidade: 2, modelo: "M-1", dimensoes: "1250 x 730" }] }],
   });
-  assert.deepEqual(dados.avaliacaoFiltros, [
-    { filtro: "H14", tipo: "H14", modelo: "M-1", dimensoes: "1250 x 730", quantidade: "1", criterio: "\u2264 500", perda: "120", resultado: "Conforme" },
-    { filtro: "H14", tipo: "H14", modelo: "M-1", dimensoes: "1250 x 730", quantidade: "1", criterio: "\u2264 500", perda: "600", resultado: "N\u00e3o conforme" },
+  assert.deepEqual(dados.avaliacaoFiltros.map((linha) => [linha.filtro, linha.ponto, linha.perda, linha.resultado]), [
+    ["H14", "1", "120", "Conforme"],
+    ["H14", "2", "600", "N\u00e3o conforme"],
   ]);
+  // Filtro, dimensões e critério numa única célula mesclada.
+  assert.deepEqual(dados.avaliacaoFiltros.map((linha) => linha.m_filtro), ["[[mescla:inicio]]H14", "[[mescla:continua]]"]);
 });
 
 test("equipamento sem filtros cadastrados usa o filtro único informado em cada ensaio", () => {
@@ -453,9 +491,10 @@ test("integridade da Pesagem lista cada filtro com sala e resultado", () => {
     pontosLeitura: [{ ensaioTipo: "integridadeFiltros", numeroPonto: 1, valor05um: "0.005" }],
     salas: [{ nome: "Sala 210", filtros: [{ tipo: "H14", quantidade: 1, dimensoes: "1250 x 730" }] }],
   });
-  assert.deepEqual(dados.integridadeFiltros, [
-    { filtro: "H14", sala: "Sala 210", numero: "1", dimensoes: "1250 x 730", concentracaoGerada: "-", criterio: "< 0,01%", valor: "0.005", resultado: "Conforme" },
-  ]);
+  assert.deepEqual(dados.integridadeFiltros, [{
+    filtro: "H14", sala: "Sala 210", numero: "1", ponto: "1", dimensoes: "1250 x 730", concentracaoGerada: "-", criterio: "< 0,01%",
+    valor: "0,005", resultado: "Conforme", m_filtro: "H14", m_dimensoes: "1250 x 730", m_criterio: "< 0,01%",
+  }]);
 });
 
 test("velocidade da Pesagem calcula média, área e vazão por filtro", () => {
@@ -471,8 +510,8 @@ test("velocidade da Pesagem calcula média, área e vazão por filtro", () => {
   assert.deepEqual(dados.velocidadeFiltros[0], {
     filtro: "H14",
     pontos: [
-      { ponto: "Ponto 1", valor: "0,46" },
-      { ponto: "Ponto 2", valor: "0,46" },
+      { ponto: "1", valor: "0,46" },
+      { ponto: "2", valor: "0,46" },
     ],
     mediaEsperada: "-",
     mediaMs: "0,46",
@@ -484,6 +523,10 @@ test("velocidade da Pesagem calcula média, área e vazão por filtro", () => {
     resultado: "Conforme",
   });
   assert.equal(dados.velocidadeFiltros.length, 2);
+  // Dois filtros: cada um mescla nome, média e resultado nos seus dois pontos.
+  assert.deepEqual(dados.velocidadePontos.map((linha) => linha.m_filtro), [
+    "[[mescla:inicio]]H14", "[[mescla:continua]]", "[[mescla:inicio]]H14", "[[mescla:continua]]",
+  ]);
 });
 
 test("pontos da velocidade usam a localização digitada pelo elaborador", () => {
@@ -576,16 +619,18 @@ test("resultado geral de cada ensaio marca conforme ou não conforme", () => {
 
 test("luminosidade da Pesagem exige todos os pontos a 500 lux ou mais", () => {
   const pontos = [600, 550, 480].map((valor, i) => ({ ensaioTipo: "luminosidade", numeroPonto: i + 1, valor05um: String(valor) }));
-  assert.equal(placeholdersDeResultados({ pontosLeitura: pontos }).resultado_lum, "Não conforme");
-  assert.equal(placeholdersDeResultados({ pontosLeitura: pontos.slice(0, 2) }).resultado_lum, "Conforme");
+  assert.equal(placeholdersDeResultados({ pontosLeitura: pontos }).luminosidadePontos[0].resultado, "Não conforme");
+  assert.equal(placeholdersDeResultados({ pontosLeitura: pontos.slice(0, 2) }).luminosidadePontos[0].resultado, "Conforme");
 });
 
 test("ruído da Pesagem informa resultado por estado", () => {
   const repouso = [1, 2, 3, 4, 5].map((n) => ({ ensaioTipo: "nivelRuido", numeroPonto: n, estado: "repouso", valor05um: "80" }));
   const operacao = [1, 2, 3, 4, 5].map((n) => ({ ensaioTipo: "nivelRuido", numeroPonto: n, estado: "operacao", valor05um: n === 3 ? "90" : "80" }));
   const dados = placeholdersDeResultados({ pontosLeitura: [...repouso, ...operacao] });
-  assert.equal(dados.resultado_ruido_rep, "Conforme");
-  assert.equal(dados.resultado_ruido_op, "Não conforme");
+  assert.equal(dados.ruidoPontos.length, 10);
+  assert.equal(dados.ruidoPontos[0].resultado, "Conforme");
+  assert.equal(dados.ruidoPontos[5].resultado, "Não conforme");
+  assert.equal(dados.ruidoPontos[5].m_estado, "[[mescla:inicio]]Operação");
 });
 
 test("paralelismo da Pesagem lista cada ponto com L, X e ângulo", () => {
@@ -593,7 +638,7 @@ test("paralelismo da Pesagem lista cada ponto com L, X e ângulo", () => {
     pontosLeitura: [{ ensaioTipo: "paralelismoFluxo", numeroPonto: 1, valor05um: "14.04" }],
     resultadosEnsaios: [{ ensaioTipo: "paralelismoFluxo", dados: { paralelismo: [{ numeroPonto: 1, distanciaL: "900", distanciaX: "225" }] } }],
   });
-  assert.deepEqual(dados.paralelismoPontos, [{ numero: "1", L: "900", X: "225", angulo: "14,04", criterio: "\u2264 14 \u00ba" }]);
+  assert.deepEqual(dados.paralelismoPontos, [{ numero: "1", L: "900", X: "225", angulo: "14,04", criterio: "\u2264 14 \u00ba", m_criterio: "\u2264 14 \u00ba" }]);
 });
 
 function renderizarComObservacoes(template, condicoes, resultadosEnsaios) {

@@ -308,34 +308,15 @@ function formatarNumeroRelatorio(valor) {
   return numero.toLocaleString('pt-BR', { maximumFractionDigits: 3 });
 }
 
-function formatarPercentual(valor) {
-  const numero = numeroParaCalculo(valor);
-  return numero === null ? '' : `${formatarNumeroRelatorio(numero)}%`;
-}
-
 function formatarAngulo(valor) {
   const numero = numeroParaCalculo(valor);
   return numero === null ? '' : `${formatarNumeroRelatorio(numero)}°`;
-}
-
-function valoresUnicosFormatados(valores) {
-  return [...new Set(valores.map(valorTexto).filter(Boolean))].join('\n');
 }
 
 function mediaNumerica(valores) {
   const numeros = valores.map(numeroParaCalculo).filter((valor) => valor !== null);
   if (numeros.length === 0) return null;
   return numeros.reduce((soma, valor) => soma + valor, 0) / numeros.length;
-}
-
-function desvioPadraoRelativo(valores) {
-  const numeros = valores.map(numeroParaCalculo).filter((valor) => valor !== null);
-  if (numeros.length === 0) return null;
-  const media = mediaNumerica(numeros);
-  if (media === null || media === 0) return null;
-  const somaQuadrados = numeros.reduce((soma, valor) => soma + (valor - media) ** 2, 0);
-  const desvio = numeros.length > 1 ? Math.sqrt(somaQuadrados / (numeros.length - 1)) : 0;
-  return desvio / media * 100;
 }
 
 function dadosDoResultado(resultado) {
@@ -350,110 +331,18 @@ function placeholdersDeResultados({ pontosLeitura = [], resultadosEnsaios = [], 
   const pontos = listaNormalizada(pontosLeitura);
   const resultados = listaNormalizada(resultadosEnsaios);
   const porTipo = (tipo) => pontos.filter((ponto) => ponto && ponto.ensaioTipo === tipo);
-  const resultadosPorTipo = (tipo) => resultados.filter((resultado) => resultado && resultado.ensaioTipo === tipo);
   const saida = {};
 
-  for (let indice = 0; indice < 3; indice++) {
-    const numero = indice + 1;
-    saida[`res_aval_${numero}`] = valorPrimarioDoPonto(porTipo('avaliacaoFiltragem')[indice]) || '-';
-  }
-
-  const pontosVelocidade = porTipo('velocidadeFluxo');
-  const resultadosVelocidade = resultadosPorTipo('velocidadeFluxo');
-  const valoresVelocidade = pontosVelocidade.map(valorPrimarioDoPonto).filter(Boolean);
-  const mediasVelocidade = resultadosVelocidade
-    .map((resultado) => dadosDoResultado(resultado).media)
-    .map(numeroParaCalculo)
-    .filter((valor) => valor !== null);
-  const desviosVelocidade = resultadosVelocidade
-    .map((resultado) => dadosDoResultado(resultado).desvioPadraoRelativo)
-    .map(numeroParaCalculo)
-    .filter((valor) => valor !== null);
-  const mediaVelocidade = mediasVelocidade.length > 0 ? mediaNumerica(mediasVelocidade) : mediaNumerica(valoresVelocidade);
-  const desvioVelocidade = desviosVelocidade.length > 0
-    ? mediaNumerica(desviosVelocidade)
-    : desvioPadraoRelativo(valoresVelocidade);
-  saida.res_vel = mediaVelocidade === null ? '-' : formatarNumeroRelatorio(mediaVelocidade);
-  saida.cal_res_vel = desvioVelocidade === null ? '-' : formatarPercentual(desvioVelocidade);
-  saida.res_media_vel = saida.res_vel;
-  saida.cal_res_media_vel = saida.cal_res_vel;
-
-  const porFiltro = new Map();
-  for (const ponto of pontosVelocidade) {
-    const filtro = Number.parseInt(ponto.filtroIndice, 10) || 1;
-    const indicePonto = (porFiltro.get(filtro) || 0) + 1;
-    porFiltro.set(filtro, indicePonto);
-    if (indicePonto <= 3 && filtro <= 5) {
-      saida[`res_vel_p${indicePonto}_f${filtro}`] = valorPrimarioDoPonto(ponto) || '-';
-    }
-  }
-  for (let ponto = 1; ponto <= 3; ponto++) {
-    for (let filtro = 1; filtro <= 5; filtro++) {
-      const chave = `res_vel_p${ponto}_f${filtro}`;
-      if (!(chave in saida)) saida[chave] = '-';
-    }
-  }
-
-  const pontosIntegridade = porTipo('integridadeFiltros');
-  for (let indice = 0; indice < 4; indice++) {
-    const numero = indice + 1;
-    saida[`res_int_${numero}`] = valorPrimarioDoPonto(pontosIntegridade[indice]) || '-';
-  }
-  const mediaIntegridade = mediaNumerica(pontosIntegridade.map(valorPrimarioDoPonto));
-  saida.res_int = valoresUnicosFormatados(pontosIntegridade.map(valorPrimarioDoPonto)) || '-';
-  saida.cal_res_int = mediaIntegridade === null ? '-' : formatarPercentual(mediaIntegridade);
-
-  const pontosRuido = porTipo('nivelRuido');
-  const resultadoRuido = resultadosPorTipo('nivelRuido')[0];
-  const mediaRuido = dadosDoResultado(resultadoRuido).media ?? mediaNumerica(pontosRuido.map(valorPrimarioDoPonto));
-  for (let indice = 0; indice < 5; indice++) {
-    saida[`res_ruido_${indice + 1}`] = valorPrimarioDoPonto(pontosRuido[indice]) || '-';
-  }
-  saida.media_ruido = mediaRuido === null ? '-' : formatarNumeroRelatorio(mediaRuido);
-
-  const pontosLuminosidade = porTipo('luminosidade');
-  const resultadoLuminosidade = resultadosPorTipo('luminosidade')[0];
-  const mediaLuminosidade = dadosDoResultado(resultadoLuminosidade).media
-    ?? mediaNumerica(pontosLuminosidade.map(valorPrimarioDoPonto));
-  for (let indice = 0; indice < 5; indice++) {
-    saida[`res_lum_${indice + 1}`] = valorPrimarioDoPonto(pontosLuminosidade[indice]) || '-';
-  }
-  saida.media_lum = mediaLuminosidade === null ? '-' : formatarNumeroRelatorio(mediaLuminosidade);
-
-  const pontosContagem = porTipo('contagemParticulas').sort((a, b) => {
-    const estadoA = valorTexto(a.estado).toLowerCase() === 'operacao' ? 1 : 0;
-    const estadoB = valorTexto(b.estado).toLowerCase() === 'operacao' ? 1 : 0;
-    return estadoA - estadoB
-      || (Number.parseInt(a.numeroPonto, 10) || 0) - (Number.parseInt(b.numeroPonto, 10) || 0);
-  });
-  for (let indice = 0; indice < 6; indice++) {
-    const ponto = pontosContagem[indice];
-    saida[`res_cont_${indice + 1}_05`] = valorPrimarioDoPonto(ponto) || '-';
-    saida[`res_cont_${indice + 1}_5`] = valorTexto(ponto && ponto.valor5um) || '-';
-  }
-
-  const pontoVisualizacao = porTipo('visualizacaoFluxo')[0];
-  saida.res_vis = valorPrimarioDoPonto(pontoVisualizacao) || '-';
-
   const pontosParalelismo = porTipo('paralelismoFluxo');
-  const resultadoParalelismo = valorTexto(paralelismo && paralelismo.resultado);
   const calculoParalelismo = valorTexto(paralelismo && paralelismo.calculo);
   const angulosParalelismo = pontosParalelismo
     .map(valorPrimarioDoPonto)
     .map(numeroParaCalculo)
     .filter((valor) => valor !== null);
-  const anguloLegado = numeroParaCalculo(calculoParalelismo);
   const maiorAngulo = angulosParalelismo.length > 0
     ? Math.max(...angulosParalelismo)
-    : anguloLegado;
+    : numeroParaCalculo(calculoParalelismo);
   saida.cal_res_para = formatarAngulo(maiorAngulo) || '-';
-  for (let indice = 0; indice < 4; indice++) {
-    const numero = indice + 1;
-    const valor = valorPrimarioDoPonto(pontosParalelismo[indice]) || (indice === 0 ? resultadoParalelismo : '');
-    saida[`res_para${indice === 0 ? '' : `_${numero}`}`] = valor || '-';
-    const angulo = numeroParaCalculo(valor) === null ? anguloLegado : numeroParaCalculo(valor);
-    saida[`cal_res_para_${numero}`] = formatarAngulo(angulo) || '-';
-  }
 
   return { ...saida, ...placeholdersPesagem({ pontosLeitura: pontos, resultadosEnsaios: resultados, salas }) };
 }
@@ -467,6 +356,54 @@ function areaDoFiltroM2(dimensoes) {
   const altura = Number(partes[2].replace(',', '.'));
   return largura > 0 && altura > 0 ? (largura / 1000) * (altura / 1000) : null;
 }
+
+// Células mescladas na vertical (ex.: nome do filtro uma única vez para todos os pontos dele).
+// Os valores levam um marcador que aplicarMesclagemVertical troca por <w:vMerge> depois do render.
+const MESCLA_INICIO = "[[mescla:inicio]]";
+const MESCLA_CONTINUA = "[[mescla:continua]]";
+
+// Acrescenta m_<campo> em cada linha: o valor só na primeira linha de cada bloco contíguo com a
+// mesma chave; nas seguintes, a célula continua a mesclagem.
+function comMesclagem(linhas, chaveDoGrupo, campos) {
+  return linhas.map((linha, indice) => {
+    const chave = chaveDoGrupo(linha);
+    const primeira = indice === 0 || chaveDoGrupo(linhas[indice - 1]) !== chave;
+    const proxima = linhas[indice + 1];
+    const temSeguinte = proxima !== undefined && chaveDoGrupo(proxima) === chave;
+    const mescladas = {};
+    for (const campo of campos) {
+      const valor = valorTexto(linha[campo]) || '-';
+      mescladas[`m_${campo}`] = primeira ? `${temSeguinte ? MESCLA_INICIO : ''}${valor}` : MESCLA_CONTINUA;
+    }
+    return { ...linha, ...mescladas };
+  });
+}
+
+function aplicarMesclagemVertical(zip) {
+  const arquivo = zip.file("word/document.xml");
+  if (!arquivo) return 0;
+  const xml = arquivo.asText();
+  if (!xml.includes("[[mescla:")) return 0;
+  let mescladas = 0;
+  const resultado = xml.replace(/<w:tc>((?:(?!<w:tc>)[\s\S])*?)<\/w:tc>/g, (celula, corpo) => {
+    const inicio = corpo.includes(MESCLA_INICIO);
+    if (!inicio && !corpo.includes(MESCLA_CONTINUA)) return celula;
+    mescladas++;
+    const limpo = corpo.split(MESCLA_INICIO).join("").split(MESCLA_CONTINUA).join("");
+    const marca = inicio ? '<w:vMerge w:val="restart"/>' : "<w:vMerge/>";
+    return `<w:tc>${limpo.replace(/^(<w:tcPr>(?:<w:tcW [^>]*\/>)?(?:<w:gridSpan [^>]*\/>)?)/, `$1${marca}`)}</w:tc>`;
+  });
+  zip.file("word/document.xml", resultado);
+  return mescladas;
+}
+
+// Valor medido como digitado, só com vírgula decimal (sem arredondar).
+function valorMedido(ponto, campo) {
+  const valor = campo ? valorTexto(ponto && ponto[campo]) : valorPrimarioDoPonto(ponto);
+  return /^-?\d+\.\d+$/.test(valor) ? valor.replace('.', ',') : (valor || '-');
+}
+
+const porNumeroDoPonto = (a, b) => (Number.parseInt(a.numeroPonto, 10) || 0) - (Number.parseInt(b.numeroPonto, 10) || 0);
 
 function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas = [] } = {}) {
   const pontos = listaNormalizada(pontosLeitura);
@@ -482,28 +419,30 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
   );
   const saida = {};
 
-  for (const [sufixo, estado] of [['rep', 'repouso'], ['op', 'operacao']]) {
-    const pontosDoEstado = porTipo('nivelRuido')
-      .filter((ponto) => valorTexto(ponto.estado).toLowerCase() === estado)
-      .sort((a, b) => (Number.parseInt(a.numeroPonto, 10) || 0) - (Number.parseInt(b.numeroPonto, 10) || 0));
-    for (let indice = 0; indice < 5; indice++) {
-      saida[`res_ruido_${sufixo}_${indice + 1}`] = valorPrimarioDoPonto(pontosDoEstado[indice]) || '-';
-    }
-    const media = mediaNumerica(pontosDoEstado.map(valorPrimarioDoPonto));
-    saida[`media_ruido_${sufixo}`] = media === null ? '-' : formatarNumeroRelatorio(media);
-    const valoresRuido = pontosDoEstado.map((ponto) => numeroParaCalculo(valorPrimarioDoPonto(ponto)));
-    saida[`resultado_ruido_${sufixo}`] = valoresRuido.length === 0
-      ? '-'
-      : (valoresRuido.every((valor) => valor !== null && valor <= 85) ? 'Conforme' : 'N\u00e3o conforme');
-  }
+  // Fora do HVAC o projeto é um único equipamento (a primeira "sala").
+  const equipamento = (salas || [])[0] || {};
 
-  const pontosIntegridade = porTipo('integridadeFiltros');
-  for (let indice = 0; indice < 4; indice++) {
-    const concentracao = numeroParaCalculo(valorPrimarioDoPonto(pontosIntegridade[indice]));
-    saida[`int_resultado_${indice + 1}`] = concentracao === null
+  // Ruído: só os estados escolhidos na elaboração, uma linha por ponto.
+  const pontosRuido = porTipo('nivelRuido');
+  saida.ruidoPontos = comMesclagem(estadosDoEnsaio(equipamento, 'nivelRuido').flatMap((estado) => {
+    const doEstado = pontosRuido
+      .filter((ponto) => !estado || valorTexto(ponto.estado).toLowerCase() === estado)
+      .sort(porNumeroDoPonto);
+    const valores = doEstado.map((ponto) => numeroParaCalculo(valorPrimarioDoPonto(ponto)));
+    const media = mediaNumerica(valores);
+    const resultado = valores.length === 0
       ? '-'
-      : (concentracao <= 0.01 ? 'Conforme' : 'Não conforme');
-  }
+      : (valores.every((valor) => valor !== null && valor <= 85) ? 'Conforme' : 'N\u00e3o conforme');
+    return doEstado.map((ponto, indice) => ({
+      estado: estado ? rotuloEstado(estado) : '-',
+      ponto: String(indice + 1),
+      valor: valorMedido(ponto),
+      criterio: '\u2264 85',
+      media: media === null ? '-' : formatarNumeroRelatorio(media),
+      resultado,
+    }));
+  }), (linha) => linha.estado, ['estado', 'criterio', 'media', 'resultado']);
+
   const unidadesDeFiltro = (salas || []).flatMap((sala) =>
     (sala.filtros || []).flatMap((filtro) =>
       Array.from({ length: Number(filtro.quantidade) || 0 }, () => ({
@@ -513,7 +452,6 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
         localizacoes: sala.configEnsaios?.velocidadeFluxo?.localizacoes,
       }))));
   // Fora do HVAC não há filtros cadastrados: cada ensaio informa um único filtro (nome e dimensões).
-  const equipamento = (salas || [])[0] || {};
   const filtroDoEnsaio = (tipo) => {
     const configuracao = equipamento.configEnsaios?.[tipo] || {};
     return {
@@ -526,8 +464,18 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
     };
   };
   const filtroDoPonto = (tipo, indice) => unidadesDeFiltro[indice] || filtroDoEnsaio(tipo);
+  // Número do ponto dentro do filtro e chave do bloco (filtro + dimensões) para mesclar.
+  const numerarPorFiltro = (linhas) => {
+    const contagem = new Map();
+    return linhas.map((linha) => {
+      const chave = `${linha.filtro}|${linha.dimensoes}`;
+      contagem.set(chave, (contagem.get(chave) || 0) + 1);
+      return { ...linha, ponto: String(contagem.get(chave)) };
+    });
+  };
+  const chaveDoFiltro = (linha) => `${linha.filtro}|${linha.dimensoes}`;
   saida.avaliacaoFiltros = porTipo('avaliacaoFiltragem')
-    .sort((a, b) => (Number.parseInt(a.numeroPonto, 10) || 0) - (Number.parseInt(b.numeroPonto, 10) || 0))
+    .sort(porNumeroDoPonto)
     .map((ponto, indice) => {
       const filtro = filtroDoPonto('avaliacaoFiltragem', indice);
       const perda = numeroParaCalculo(valorPrimarioDoPonto(ponto));
@@ -538,13 +486,14 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
         dimensoes: valorTexto(filtro.dimensoes) || '-',
         quantidade: '1',
         criterio: '\u2264 500',
-        perda: valorPrimarioDoPonto(ponto) || '-',
+        perda: valorMedido(ponto),
         resultado: perda === null ? '-' : (perda <= 500 ? 'Conforme' : 'N\u00e3o conforme'),
       };
     });
+  saida.avaliacaoFiltros = comMesclagem(numerarPorFiltro(saida.avaliacaoFiltros), chaveDoFiltro, ['filtro', 'dimensoes', 'criterio']);
 
   saida.integridadeFiltros = porTipo('integridadeFiltros')
-    .sort((a, b) => (Number.parseInt(a.numeroPonto, 10) || 0) - (Number.parseInt(b.numeroPonto, 10) || 0))
+    .sort(porNumeroDoPonto)
     .map((ponto, indice) => {
       const filtro = filtroDoPonto('integridadeFiltros', indice);
       const valor = numeroParaCalculo(valorPrimarioDoPonto(ponto));
@@ -555,13 +504,13 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
         dimensoes: valorTexto(filtro.dimensoes) || '-',
         concentracaoGerada: '-',
         criterio: '< 0,01%',
-        valor: valorPrimarioDoPonto(ponto) || '-',
+        valor: valorMedido(ponto),
         resultado: valor === null ? '-' : (valor <= 0.01 ? 'Conforme' : 'N\u00e3o conforme'),
       };
     });
+  saida.integridadeFiltros = comMesclagem(numerarPorFiltro(saida.integridadeFiltros), chaveDoFiltro, ['filtro', 'dimensoes', 'criterio']);
 
-  const pontosVelocidade = porTipo('velocidadeFluxo')
-    .sort((a, b) => (Number.parseInt(a.numeroPonto, 10) || 0) - (Number.parseInt(b.numeroPonto, 10) || 0));
+  const pontosVelocidade = porTipo('velocidadeFluxo').sort(porNumeroDoPonto);
   // Sem filtros cadastrados, todos os pontos pertencem ao único filtro do ensaio.
   const filtrosVelocidade = unidadesDeFiltro.length > 0
     ? unidadesDeFiltro
@@ -586,7 +535,7 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
     return {
       filtro: valorTexto(unidade.nome || unidade.tipo) || '-',
       pontos: pontosDoFiltro.map((ponto, i) => ({
-        ponto: localizacoesDoFiltro[i] || `Ponto ${i + 1}`,
+        ponto: localizacoesDoFiltro[i] || String(i + 1),
         valor: formatadoOuTraco(numeroParaCalculo(valorPrimarioDoPonto(ponto)), 3),
       })),
       mediaEsperada: formatadoOuTraco(mediaEsperada, 3),
@@ -599,9 +548,19 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
       resultado: media === null ? '-' : (conforme ? 'Conforme' : 'N\u00e3o conforme'),
     };
   });
+  saida.velocidadePontos = comMesclagem(saida.velocidadeFiltros.flatMap((filtro, indice) =>
+    filtro.pontos.map((ponto) => ({
+      grupo: indice,
+      filtro: filtro.filtro,
+      ponto: ponto.ponto,
+      valor: ponto.valor,
+      media: filtro.mediaMs,
+      desvio: filtro.desvioCalculado,
+      criterio: 'M\u00e9dia: 0,36 a 0,54 m/s\nDPR \u2264 15%',
+      resultado: filtro.resultado,
+    }))), (linha) => linha.grupo, ['filtro', 'media', 'desvio', 'criterio', 'resultado']);
 
-  const pontosParalelismo = porTipo('paralelismoFluxo')
-    .sort((a, b) => (Number.parseInt(a.numeroPonto, 10) || 0) - (Number.parseInt(b.numeroPonto, 10) || 0));
+  const pontosParalelismo = porTipo('paralelismoFluxo').sort(porNumeroDoPonto);
   const distanciasParalelismo = listaNormalizada(dadosDoResultado(resultadoDoTipo('paralelismoFluxo')).paralelismo);
   saida.paralelismoPontos = pontosParalelismo.map((ponto, indice) => {
     const distancia = mapaNormalizado(distanciasParalelismo[indice]);
@@ -613,11 +572,21 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
       criterio: '\u2264 14 \u00ba',
     };
   });
+  saida.paralelismoPontos = comMesclagem(saida.paralelismoPontos, () => 'todos', ['criterio']);
 
-  const valoresLuminosidade = porTipo('luminosidade').map((ponto) => numeroParaCalculo(valorPrimarioDoPonto(ponto)));
-  saida.resultado_lum = valoresLuminosidade.length === 0
+  const pontosLuminosidade = porTipo('luminosidade').sort(porNumeroDoPonto);
+  const valoresLuminosidade = pontosLuminosidade.map((ponto) => numeroParaCalculo(valorPrimarioDoPonto(ponto)));
+  const mediaLuminosidade = mediaNumerica(valoresLuminosidade);
+  const resultadoLuminosidade = valoresLuminosidade.length === 0
     ? '-'
     : (valoresLuminosidade.every((valor) => valor !== null && valor >= 500) ? 'Conforme' : 'N\u00e3o conforme');
+  saida.luminosidadePontos = comMesclagem(pontosLuminosidade.map((ponto, indice) => ({
+    ponto: String(indice + 1),
+    valor: valorMedido(ponto),
+    criterio: '\u2265 500',
+    media: mediaLuminosidade === null ? '-' : formatarNumeroRelatorio(mediaLuminosidade),
+    resultado: resultadoLuminosidade,
+  })), () => 'todos', ['criterio', 'media', 'resultado']);
 
   const pontosContagem = porTipo('contagemParticulas');
   const salaContagem = (salas || []).find((sala) => String(sala.id) === valorTexto(pontosContagem[0]?.salaId))
@@ -629,6 +598,10 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
   const estadosContagem = estadosDoEnsaio(salaContagem, 'contagemParticulas');
   const classes = [...new Set(estadosContagem.map((estado) => criteriosDoEstado(salaContagem, estado).classe).filter(Boolean))];
   saida.grau_contagem = classes.join(' / ') || valorTexto(salaContagem.grau) || '-';
+  saida.contagemTeste = estadosContagem.map((estado) => ({
+    estado: estado === 'operacao' ? 'opera\u00e7\u00e3o' : 'repouso',
+    classe: criteriosDoEstado(salaContagem, estado).classe || '-',
+  }));
   for (const [sufixo, estado] of [['rep', 'repouso'], ['op', 'operacao']]) {
     const doEstado = pontosContagem.filter((ponto) => valorTexto(ponto.estado).toLowerCase() === estado);
     const limites = criteriosDoEstado(salaContagem, estado);
@@ -645,6 +618,27 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
   }
 
   const salasContagem = salas || [];
+  saida.contagemPontos = comMesclagem(salasContagem.flatMap((sala) => {
+    const pontosDaSala = pontosContagem.filter((ponto) =>
+      !valorTexto(ponto.salaId) || String(ponto.salaId) === String(sala.id));
+    return estadosDoEnsaio(sala, 'contagemParticulas').flatMap((estado) => {
+      const limites = criteriosDoEstado(sala, estado);
+      return pontosDaSala
+        .filter((ponto) => valorTexto(ponto.estado).toLowerCase() === estado)
+        .sort(porNumeroDoPonto)
+        .map((ponto, indice) => ({
+          grupo: `${sala.id}|${estado}`,
+          equipamento: valorTexto(sala.maquina) || valorTexto(sala.nome) || '-',
+          area: formatadoOuTraco(sala.area, 2),
+          classe: `${limites.classe || '-'} (${rotuloEstado(estado)})`,
+          criterio05: textoLimite(limites.max05),
+          criterio5: textoLimite(limites.max5),
+          ponto: String(indice + 1),
+          valor05: valorMedido(ponto),
+          valor5: valorMedido(ponto, 'valor5um'),
+        }));
+    });
+  }), (linha) => linha.grupo, ['equipamento', 'area', 'classe', 'criterio05', 'criterio5']);
   saida.contagemLinhas = salasContagem.flatMap((sala) => {
     const pontosDaSala = pontosContagem.filter((ponto) => String(ponto.salaId) === String(sala.id));
     // Só os estados escolhidos na elaboração (repouso, operação ou os dois).
@@ -715,21 +709,6 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
   saida.vis_2 = textoConforme(verificacoes[1]);
   saida.vis_tempo = valorTexto(dadosVisualizacao.tempoDissipacao) || '-';
   saida.vis_resultado = textoConforme(visualizacao ? visualizacao.conforme : null);
-
-  const distancias = listaNormalizada(dadosDoResultado(resultadoDoTipo('paralelismoFluxo')).paralelismo);
-  for (let indice = 0; indice < 4; indice++) {
-    const ponto = mapaNormalizado(distancias[indice]);
-    saida[`par_L_${indice + 1}`] = valorTexto(ponto.distanciaL) || '-';
-    saida[`par_X_${indice + 1}`] = valorTexto(ponto.distanciaX) || '-';
-  }
-
-  const vazoes = listaNormalizada(dadosDoResultado(resultadoDoTipo('velocidadeFluxo')).vazaoPorFiltro);
-  for (let indice = 0; indice < 5; indice++) {
-    const filtro = mapaNormalizado(vazoes[indice]);
-    saida[`media_f_${indice + 1}`] = formatadoOuTraco(filtro.mediaMs);
-    saida[`area_f_${indice + 1}`] = formatadoOuTraco(filtro.areaM2, 4);
-    saida[`vaz_f_${indice + 1}`] = formatadoOuTraco(filtro.vazaoM3h);
-  }
 
   const sufixosExecucao = {
     AVALIACAO: 'avaliacaoFiltragem',
@@ -829,6 +808,7 @@ module.exports = {
   ANEXOS_MODELO,
   ANEXOS_PESAGEM,
   LINHAS_OBSERVACAO,
+  aplicarMesclagemVertical,
   aplicarObservacoesPorAnexo,
   codigoSequencial,
   condicoesDeEnsaios,

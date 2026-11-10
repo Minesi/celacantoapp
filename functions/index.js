@@ -22,6 +22,7 @@ const offlineAuthorization = require("./offline_authorization");
 const { renderizarDocx } = require("./relatorio_docx");
 const { construirDocumento, extrairConclusao } = require("./relatorio_documento");
 const {
+  aplicarMesclagemVertical,
   aplicarObservacoesPorAnexo,
   codigoSequencial,
   condicoesDeEnsaios,
@@ -480,6 +481,8 @@ async function gerarDocx(templateId, projeto, marcarEtapa) {
     );
   }
 
+  // Células com o mesmo filtro/estado viram uma só (vMerge), sem repetir o valor em cada ponto.
+  aplicarMesclagemVertical(doc.getZip());
   const bufferGerado = doc.getZip().generate({ type: "nodebuffer" });
   const nomeArquivo = `relatorios/${projeto.id}/Relatorio_${projeto.id}_${Date.now()}.docx`;
   const arquivoGerado = bucket.file(nomeArquivo);
