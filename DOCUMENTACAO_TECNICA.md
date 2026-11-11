@@ -208,13 +208,17 @@ Ajustes da reunião de 2026-10-29 com a cliente.
     ("Absoluto") e Modelo (`{m_modelo}` = H13/H14); critério da velocidade no resumo
     (`{criterio_velocidade}`, `{criterio_dpr}`, também na Pesagem e na CSB); visualização em dois formatos
     (`{#vis_padrao}` e `{#vis_horizontal}`); `{orientacao_fluxo}` e `{descricao_fluxo}` conforme o tipo de fluxo.
-    Os três `.docx` `CCR-*` em `functions/templates/` são só referência (não são usados pelo app).
+    Os relatórios de referência do cliente (`CCR-*`) ficam em `docs/referencias_cliente/`, fora do deploy.
   - **HVAC:** pares de salas em `configEnsaios.pressao.pares` da sala de maior pressão (`menor`, `minimo`,
     `maximo` em Pa): um ponto de pressão e um de visualização por par. Ensaio novo `temperaturaUmidade`
     (temperatura em `valor05um`, umidade em `valor5um`; 15 a 30 °C e < 80 %UR, editáveis). Recuperação grava
     `tempoRecuperacao` (min, critério ≤ 15) no resultado e vale para todos os graus.
+- Padrão comum dos 5 modelos (verificado por teste): termo "Relatório", tabela Revisão `{#revisoes}`
+  (preenchida em `index.js`), `{NOME DO CLIENTE}` no rodapé, Registro de Assinaturas com `{#participantes}`,
+  conclusão com `{SUPERVISORS}`/`{SUPERVISORN}` e, em cada anexo, `{marca_conf_X}`, `{TECNICO}` e
+  `{DATA EXECUCAO X}`.
 - Para editar um modelo: mantenha cada tag inteira dentro de um único trecho de texto do Word e rode
-  `npm test` em `functions/` (os testes renderizam os dois modelos e falham com tag sem dado).
+  `npm test` em `functions/` (os testes renderizam os modelos e falham com tag sem dado).
 
 ## 5. Pontos de atenção
 

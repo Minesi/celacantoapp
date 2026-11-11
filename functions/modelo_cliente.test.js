@@ -951,3 +951,42 @@ test("critério de velocidade definido pelo elaborador muda o texto e a conformi
   assert.equal(soMaximo.criterio_velocidade, "\u2264 0,54");
   assert.equal(soMaximo.velocidadeFiltros[1].resultado, "Conforme");
 });
+
+// Padrão comum dos modelos do cliente (Fase 8): termo "Relatório", revisão dinâmica, cliente no rodapé
+// e resultado/técnico/data próprios de cada anexo.
+test("todos os modelos seguem o mesmo padrão de documento", () => {
+  for (const arquivo of Object.values(ARQUIVOS_DE_TEMPLATE)) {
+    const zip = new PizZip(fs.readFileSync(path.join(__dirname, "templates", arquivo)));
+    const partes = Object.keys(zip.files).filter((nome) => /^word\/(document|header\d+|footer\d+)\.xml$/.test(nome));
+    const texto = (nome) => zip.file(nome).asText().replace(/<[^>]+>/g, "");
+    for (const nome of partes) assert.doesNotMatch(texto(nome), /protocolo/i, `${arquivo} ${nome}`);
+    const documento = texto("word/document.xml");
+    assert.match(documento, /\{#revisoes\}\{versao\}/, arquivo);
+    assert.match(documento, /\(\s*\{SUPERVISORS\}\s*\) Sim/, arquivo);
+    assert.doesNotMatch(documento, /\{CONFORME\}|\{NOME DO TECNICO\}|\{DATA DO TESTE \}\s*Acompanhado/, arquivo);
+    assert.doesNotMatch(documento, /Certificado (está )?em anexo a este (Documento|protocolo)/, arquivo);
+    const rodapes = partes.filter((nome) => nome.includes("footer")).map(texto).filter((t) => /Página/.test(t));
+    assert.ok(rodapes.length > 0 && rodapes.every((t) => t.includes("{NOME DO CLIENTE}")), arquivo);
+    const cabecalhos = partes.filter((nome) => nome.includes("header")).map(texto).join(" ");
+    assert.doesNotMatch(cabecalhos, /\{NOME DA MAQUI\}/, arquivo);
+  }
+});
+
+test("anexos do Fluxo Laminar marcam o resultado e a data do próprio ensaio", () => {
+  const dados = placeholdersDeResultados({
+    pontosLeitura: pontosComDoisFiltros(),
+    salas: [FLUXO_COM_FILTROS("vertical")],
+    resultadosEnsaios: [
+      { ensaioTipo: "integridadeFiltros", conforme: true, dataHora: "2026-08-28T12:00:00Z" },
+      { ensaioTipo: "velocidadeFluxo", conforme: false, dataHora: "2026-08-29T12:00:00Z" },
+    ],
+  });
+  const { texto } = renderizarModeloCompleto("fluxo_laminar.docx", {
+    ...dados,
+    ...condicoesDoModelo("fluxo_laminar", { ensaiosSelecionados: ["velocidadeFluxo", "integridadeFiltros"] }),
+    TECNICO: "Rene Mattiolli",
+  });
+  assert.match(texto, /ANEXO 1 - VELOCIDADE[\s\S]*\(\s*\)\s*Conforme\s*\(\s*X\s*\)\s*Não Conforme[\s\S]*Rene Mattiolli[\s\S]*29\/08\/2026[\s\S]*ANEXO 2 - INTEGRIDADE/);
+  assert.match(texto, /ANEXO 2 - INTEGRIDADE[\s\S]*\(\s*X\s*\)\s*Conforme\s*\(\s*\)\s*Não Conforme[\s\S]*28\/08\/2026/);
+  assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
+});
