@@ -15,6 +15,7 @@ import 'leitura_model.dart';
 import 'paralelismo_model.dart';
 import 'projeto_model.dart';
 import 'projeto_service.dart';
+import 'resumos_testes.dart';
 import 'relatorio/relatorio_documento.dart';
 import 'relatorio_service.dart';
 import 'revisao_resultados_page.dart';
@@ -241,7 +242,7 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
       sistemaNome: sistemaNome,
       dataEmissao: emissao,
       pontosPorChave: pontosAgrupados,
-      resumosPorEnsaio: catalogo.map((k, v) => MapEntry(k, v.resumo)),
+      resumosPorEnsaio: ResumosTestes.doTipo(catalogo, projeto.tipoProjeto),
       assinaturas: await _montarAssinaturas(projeto, projetoBruto),
       conclusao: conclusao,
       paralelismo: projeto.paralelismo,
@@ -768,6 +769,7 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
                                 nomeEmpresaPorCnpj: _nomeEmpresaPorCnpj,
                                 filtro: _filtro,
                                 onChanged: (f) => setState(() => _filtro = f),
+                                mostrarStatus: true,
                               ),
                               Expanded(child: _buildLista(_filtro.aplicar(_projetos))),
                             ],

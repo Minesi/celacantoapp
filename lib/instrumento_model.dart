@@ -10,6 +10,55 @@ class InstrumentoModel {
   final bool estaValido;          // Controlado via lógica de banco (Sua variável)
   final String dominioEmpresa;    // Filtro de isolamento organizacional
 
+  /// TAG sem espaços nas pontas e em maiúsculas: é como as TAGs são gravadas e comparadas.
+  static String normalizarTag(String tag) => tag.trim().toUpperCase();
+
+  /// Tipo comparável: sem acentos, maiúsculas/minúsculas ou espaços repetidos
+  /// ("Contador de Partículas" = "contador de particulas").
+  static String normalizarTipo(String tipo) {
+    const comAcento = 'áàâãäéèêëíìîïóòôõöúùûüçñ';
+    const semAcento = 'aaaaaeeeeiiiiooooouuuucn';
+    final buffer = StringBuffer();
+    for (final caractere in tipo.trim().toLowerCase().split('')) {
+      final indice = comAcento.indexOf(caractere);
+      buffer.write(indice < 0 ? caractere : semAcento[indice]);
+    }
+    return buffer.toString().replaceAll(RegExp(r'\s+'), ' ');
+  }
+
+  /// Classes de ferramenta exigidas pelos ensaios (sem acento e sem espaços).
+  static const List<String> _classesConhecidas = [
+    'contadordeparticulas',
+    'maquinadefumaca',
+    'termohigrometro',
+    'decibelimetro',
+    'anemometro',
+    'manometro',
+    'fotometro',
+    'balometro',
+    'luximetro',
+  ];
+
+  /// Variações que não mudam a classe ("Decibelímetro Digital" = "Decibelímetro").
+  static const Set<String> _qualificadores = {
+    'digital', 'analogico', 'manual', 'eletronico', 'portatil', 'mecanico', 'automatico',
+  };
+
+  /// Classe do equipamento: tipo normalizado sem qualificadores, hífens ou espaços,
+  /// reduzido à classe conhecida que o inicia ("Manômetro Diferencial Digital" = "manometro").
+  static String classeDoTipo(String tipo) {
+    final palavras = normalizarTipo(tipo.replaceAll(RegExp(r'[-_/().]'), ' '))
+        .split(' ')
+        .where((p) => p.isNotEmpty && !_qualificadores.contains(p));
+    final compacto = palavras.join();
+    for (final classe in _classesConhecidas) {
+      if (compacto.startsWith(classe)) return classe;
+    }
+    return compacto;
+  }
+
+  static bool mesmoTipo(String a, String b) => classeDoTipo(a) == classeDoTipo(b);
+
   static bool validadeEhValida(String validadeStr) {
     try {
       final partes = validadeStr.trim().split('/');
@@ -41,7 +90,7 @@ class InstrumentoModel {
   Map<String, dynamic> toMap() {
     return {
       'tipo': tipo,
-      'tag': tag.toUpperCase().trim(),
+      'tag': normalizarTag(tag),
       'numeroSerie': numeroSerie,
       'numeroCertificado': numeroCertificado,
       'validade': validade,

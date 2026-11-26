@@ -487,7 +487,6 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
         modelo: classe,
         cadastrado: true,
         salaNome: sala.nome || '',
-        mediaEsperada: sala.configEnsaios?.velocidadeFluxo?.mediaEsperada,
         localizacoes: sala.configEnsaios?.velocidadeFluxo?.localizacoes,
       }));
     }));
@@ -499,7 +498,6 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
       nome: valorTexto(configuracao.nomeFiltro),
       dimensoes: valorTexto(configuracao.dimensoesFiltro),
       salaNome: valorTexto(equipamento.nome),
-      mediaEsperada: configuracao.mediaEsperada,
       localizacoes: configuracao.localizacoes,
     };
   };
@@ -574,7 +572,6 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
     const area = areaDoFiltroM2(unidade.dimensoes);
     const vazao = media !== null && area !== null ? media * area * 3600 : null;
     const conforme = criterioVelocidade.atende(media, desvioRelativo);
-    const mediaEsperada = numeroParaCalculo(unidade.mediaEsperada);
     const localizacoesDoFiltro = String(unidade.localizacoes || '').split(',').map((texto) => texto.trim()).filter(Boolean);
     const nomeDoFiltro = valorTexto(unidade.nome || unidade.tipo) || '-';
     return {
@@ -586,7 +583,6 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
         ponto: localizacoesDoFiltro[i] || String(i + 1),
         valor: formatadoOuTraco(numeroParaCalculo(valorPrimarioDoPonto(ponto)), 3),
       })),
-      mediaEsperada: formatadoOuTraco(mediaEsperada, 3),
       mediaMs: formatadoOuTraco(media, 3),
       criterioDesvio: `\u2264 ${criterioVelocidade.textoDesvio}%`,
       desvioCalculado: formatadoOuTraco(media === null ? null : desvioRelativo, 2),
@@ -718,11 +714,12 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
   saida.orientacao_fluxo = saida.vis_horizontal ? 'horizontal' : 'vertical';
   saida.descricao_fluxo = DESCRICAO_POR_TIPO_DE_FLUXO[tipoFluxo] || 'Fluxo Laminar Unidirecional';
 
+  // Informativo: o técnico registrou o teste sem julgar conformidade (conforme = null, dados.informativo).
+  const ehInformativo = (resultado) => resultado.conforme === null && dadosDoResultado(resultado).informativo === true;
   const conformidadeDoTipo = (tipo) => {
-    const conformes = resultados
-      .filter((resultado) => resultado && resultado.ensaioTipo === tipo)
-      .map((resultado) => resultado.conforme);
-    if (conformes.length === 0) return null;
+    const doTipo = resultados.filter((resultado) => resultado && resultado.ensaioTipo === tipo);
+    const conformes = doTipo.filter((resultado) => !ehInformativo(resultado)).map((resultado) => resultado.conforme);
+    if (conformes.length === 0) return doTipo.length > 0 ? 'informativo' : null;
     if (conformes.includes(false)) return false;
     return conformes.every((valor) => valor === true) ? true : null;
   };
@@ -730,6 +727,7 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
     const conforme = conformidadeDoTipo(tipo);
     saida[`marca_conf_${sufixo}`] = conforme === true ? 'X' : '';
     saida[`marca_nconf_${sufixo}`] = conforme === false ? 'X' : '';
+    saida[`marca_info_${sufixo}`] = conforme === 'informativo' ? 'X' : '';
   }
 
   const integridade = mapaNormalizado(dadosDoResultado(resultadoDoTipo('integridadeFiltros')).integridade);
@@ -753,7 +751,9 @@ function placeholdersPesagem({ pontosLeitura = [], resultadosEnsaios = [], salas
   saida.vis_1 = textoConforme(verificacoes[0]);
   saida.vis_2 = textoConforme(verificacoes[1]);
   saida.vis_tempo = valorTexto(dadosVisualizacao.tempoDissipacao) || '-';
-  saida.vis_resultado = textoConforme(visualizacao ? visualizacao.conforme : null);
+  saida.vis_resultado = visualizacao && ehInformativo(visualizacao)
+    ? 'Informativo'
+    : textoConforme(visualizacao ? visualizacao.conforme : null);
 
   for (const [sufixo, tipo] of Object.entries(ENSAIO_POR_SUFIXO)) {
     saida[`DATA EXECUCAO ${sufixo}`] = dataDoRegistro(resultadoDoTipo(tipo)?.dataHora);
@@ -789,11 +789,12 @@ const ENSAIO_POR_SUFIXO = Object.freeze({
 // ---------------------------------------------------------------------------------------------
 // Modelos Capela de Exaustão, Cabine de Segurança Biológica e HVAC (Salas Limpas).
 
-// "Cabine de Pesagem" e "Cabine de Segurança Biológica" contêm "cabine": pesagem e CSB vêm antes.
+// "Cabine de Pesagem", "Cabine de Amostragem" e "Cabine de Segurança Biológica" contêm "cabine": vêm antes da capela.
 function templateIdParaProjeto(tipoProjeto) {
   const tipoNormalizado = String(tipoProjeto || "").trim().toLowerCase();
   if (tipoNormalizado.includes("fluxo")) return "fluxo_laminar";
   if (tipoNormalizado.includes("pesagem")) return "pesagem";
+  if (tipoNormalizado.includes("amostragem")) return "amostragem";
   if (tipoNormalizado.includes("biológica") || tipoNormalizado.includes("biologica") || tipoNormalizado.includes("csb")) return "csb";
   if (tipoNormalizado.includes("capela")) return "capela";
   if (tipoNormalizado.includes("hvac")) return "hvac";
@@ -805,6 +806,7 @@ function templateIdParaProjeto(tipoProjeto) {
 const ARQUIVOS_DE_TEMPLATE = Object.freeze({
   fluxo_laminar: "fluxo_laminar.docx",
   pesagem: "cabine_de_pesagem.docx",
+  amostragem: "cabine_de_amostragem.docx",
   csb: "cabine_de_seguranca_biologica.docx",
   capela: "capela_de_exausto.docx",
   hvac: "salas_limpas_areas_produtivas.docx",
@@ -820,7 +822,8 @@ const ORDENS_DE_ANEXOS = Object.freeze({
 });
 
 function condicoesDoModelo(templateId, projeto = {}) {
-  if (templateId === "pesagem") return condicoesDePesagem(projeto);
+  // A Amostragem tem os mesmos anexos, na mesma ordem, da Pesagem.
+  if (templateId === "pesagem" || templateId === "amostragem") return condicoesDePesagem(projeto);
   const ordem = ORDENS_DE_ANEXOS[templateId];
   if (!ordem) return condicoesDeEnsaios(projeto);
   const selecionados = new Set(Array.isArray(projeto.ensaiosSelecionados) ? projeto.ensaiosSelecionados : []);
@@ -1059,10 +1062,34 @@ function aplicarObservacoesPorAnexo(dados, resultadosEnsaios) {
   return dados;
 }
 
-// Código sequencial impresso no cabeçalho dos templates ({CODIGO SEQUENCIAL}):
-// CNPJ (só dígitos) + data e hora de criação do projeto no horário de Brasília, ex.: 12345678000199-20261108-1430.
-// O instante vem do ID interno (PRJ-<milissegundos>), que é gerado no momento da criação.
+// Código do relatório no padrão da cliente ({CODIGO SEQUENCIAL}): CCR-<MÊS><AA>-<NNN>, ex.: CCR-DEZ26-001.
+// A sequência recomeça em 001 a cada mês. O código é atribuído na primeira emissão (index.js,
+// garantirCodigoRelatorio) e gravado em projeto.codigoRelatorio, então não muda ao reemitir.
+const MESES_CODIGO = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
+
+function mesDeBrasilia(data = new Date()) {
+  const partes = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
+    timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit",
+  }).formatToParts(data).map((parte) => [parte.type, parte.value]));
+  return { ano: Number(partes.year), mes: Number(partes.month) };
+}
+
+/// Chave do contador mensal, ex.: "2026-12".
+function chaveMesDoCodigo(data = new Date()) {
+  const { ano, mes } = mesDeBrasilia(data);
+  return `${ano}-${String(mes).padStart(2, "0")}`;
+}
+
+function formatarCodigoRelatorio(sequencia, data = new Date()) {
+  const { ano, mes } = mesDeBrasilia(data);
+  return `CCR-${MESES_CODIGO[mes - 1]}${String(ano).slice(-2)}-${String(sequencia).padStart(3, "0")}`;
+}
+
+// Projetos sem código atribuído (antes da primeira emissão ou anteriores ao padrão CCR) mantêm o formato
+// antigo: CNPJ (só dígitos) + data e hora de criação em Brasília, ex.: 12345678000199-20261108-1430.
 function codigoSequencial(projeto = {}) {
+  const atribuido = valorTexto(projeto.codigoRelatorio);
+  if (atribuido) return atribuido;
   const cnpj = valorTexto(projeto.cnpjEmpresa).replace(/\D/g, "");
   const doId = /^PRJ-(\d+)$/.exec(valorTexto(projeto.id));
   const instante = doId ? Number(doId[1]) : Date.parse(valorTexto(projeto.dataCriacao));
@@ -1075,7 +1102,15 @@ function codigoSequencial(projeto = {}) {
   return `${cnpj}-${partes.year}${partes.month}${partes.day}-${partes.hour}${partes.minute}`;
 }
 
+// Nome de quem acompanhou os testes pela empresa atendida ({ACOMPANHANTE}), informado pelo técnico em
+// campo: última entrada "acompanhante" do histórico do projeto.
+function acompanhanteDoHistorico(historico) {
+  const entradas = listaNormalizada(historico).filter((entrada) => entrada && entrada.campo === "acompanhante");
+  return entradas.length ? valorTexto(entradas[entradas.length - 1].valorNovo) : "";
+}
+
 module.exports = {
+  acompanhanteDoHistorico,
   ANEXOS_MODELO,
   ANEXOS_PESAGEM,
   LINHAS_OBSERVACAO,
@@ -1083,6 +1118,8 @@ module.exports = {
   aplicarObservacoesPorAnexo,
   ENSAIO_POR_SUFIXO,
   codigoSequencial,
+  chaveMesDoCodigo,
+  formatarCodigoRelatorio,
   condicoesDoModelo,
   ARQUIVOS_DE_TEMPLATE,
   templateIdParaProjeto,

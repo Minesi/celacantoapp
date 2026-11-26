@@ -13,13 +13,14 @@ class RelatorioService {
   static const _canalRelatorios = MethodChannel('celacantoapp/relatorios');
 
   /// Modelo Word do cliente para o tipo de projeto. Espelho de `templateIdParaProjeto` em
-  /// functions/modelo_cliente.js: "Cabine de Pesagem" e "Cabine de Segurança Biológica" contêm
-  /// "cabine", por isso pesagem e CSB são testados antes da capela.
+  /// functions/modelo_cliente.js: "Cabine de Pesagem", "Cabine de Amostragem" e "Cabine de Segurança
+  /// Biológica" contêm "cabine", por isso são testados antes da capela.
   static String templateIdParaProjeto(String tipoProjeto) {
     final tipoNormalizado = tipoProjeto.trim().toLowerCase();
 
     if (tipoNormalizado.contains('fluxo')) return 'fluxo_laminar';
     if (tipoNormalizado.contains('pesagem')) return 'pesagem';
+    if (tipoNormalizado.contains('amostragem')) return 'amostragem';
     if (tipoNormalizado.contains('biológica') || tipoNormalizado.contains('biologica') || tipoNormalizado.contains('csb')) {
       return 'csb';
     }
@@ -29,7 +30,7 @@ class RelatorioService {
     return 'modelo_teste';
   }
 
-  static const Set<String> templatesDoCliente = {'fluxo_laminar', 'pesagem', 'csb', 'capela', 'hvac'};
+  static const Set<String> templatesDoCliente = {'fluxo_laminar', 'pesagem', 'amostragem', 'csb', 'capela', 'hvac'};
 
   /// Tipos emitidos pelo modelo Word do cliente; os demais usam o relatório montado pelo sistema.
   static bool usaTemplateCliente(String tipoProjeto) => templatesDoCliente.contains(templateIdParaProjeto(tipoProjeto));

@@ -99,5 +99,17 @@ void main() {
       TipoEnsaio.recuperacaoParticulas,
     ]));
     expect(EnsaioModel.tipoPesagem, 'Cabine de Pesagem');
+    // A Amostragem tem os mesmos oito ensaios da Pesagem e mede o ruído sem estado.
+    expect(doTipo(EnsaioModel.tipoAmostragem), doTipo(EnsaioModel.tipoPesagem));
+    expect(EnsaioModel.usaRegrasDaPesagem(EnsaioModel.tipoAmostragem), isTrue);
+    expect(EnsaioModel.ruidoSemEstado(EnsaioModel.tipoAmostragem), isTrue);
+    expect(EnsaioModel.ruidoSemEstado(EnsaioModel.tipoPesagem), isFalse);
+    // Na elaboração as cabines ficam agrupadas em "Cabine"; o projeto guarda o subtipo.
+    expect(EnsaioModel.tiposDaElaboracao, isNot(contains(EnsaioModel.tipoPesagem)));
+    for (final subtipo in EnsaioModel.subtiposCabine.keys) {
+      expect(EnsaioModel.grupoDoTipo(subtipo), EnsaioModel.tipoCabine);
+      expect(EnsaioModel.tiposDeProjeto, contains(subtipo));
+    }
+    expect(EnsaioModel.grupoDoTipo(EnsaioModel.tipoHvac), EnsaioModel.tipoHvac);
   });
 }

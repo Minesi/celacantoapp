@@ -107,12 +107,69 @@ class MyApp extends StatelessWidget {
         ),
       ),
       home: erroBancoLocal == null
-          ? LoginPage(capturadorFoto: capturadorFoto)
+          ? PaginaInicial(capturadorFoto: capturadorFoto)
           : DatabaseRecoveryPage(
               onRecuperado: () =>
                   _observarRetornoDaConectividade(DatabaseHelper()),
-              paginaInicial: (_) => const LoginPage(),
+              paginaInicial: (_) => PaginaInicial(capturadorFoto: capturadorFoto),
             ),
+    );
+  }
+}
+
+/// Abre direto a tela inicial quando há sessão ativa; senão, o login.
+class PaginaInicial extends StatefulWidget {
+  final Future<String?> Function(BuildContext context)? capturadorFoto;
+
+  const PaginaInicial({super.key, this.capturadorFoto});
+
+  @override
+  State<PaginaInicial> createState() => _PaginaInicialState();
+}
+
+class _PaginaInicialState extends State<PaginaInicial> {
+  late final Future<UsuarioLogado?> _sessao = _restaurar();
+
+  Future<UsuarioLogado?> _restaurar() async {
+    try {
+      final usuario = await _authService.restaurarSessao().timeout(const Duration(seconds: 10));
+      if (usuario != null) {
+        unawaited(
+          OfflineAuthorizationService.instance
+              .sincronizarChavesOnline()
+              .timeout(const Duration(seconds: 15))
+              .then(
+                (_) {},
+                onError: (Object erro, StackTrace _) {
+                  debugPrint('Falha ao sincronizar autorizações offline ao reabrir: $erro');
+                },
+              ),
+        );
+      }
+      return usuario;
+    } catch (erro) {
+      debugPrint('Sessão anterior não restaurada: $erro');
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<UsuarioLogado?>(
+      future: _sessao,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Scaffold(body: Center(child: CircularProgressIndicator()));
+        }
+        final usuario = snapshot.data;
+        if (usuario == null) return LoginPage(capturadorFoto: widget.capturadorFoto);
+        return HomePage(
+          perfil: usuario.perfil,
+          nomeUsuario: usuario.nome,
+          emailUsuario: usuario.email,
+          capturadorFoto: widget.capturadorFoto,
+        );
+      },
     );
   }
 }
@@ -135,6 +192,21 @@ class _LoginPageState extends State<LoginPage> {
 
   bool _obscurePassword = true;
   bool _modoRecuperacao = false; // Define se exibe o Login ou a Recuperação
+
+  @override
+  void initState() {
+    super.initState();
+    _lembrarUltimoEmail();
+  }
+
+  Future<void> _lembrarUltimoEmail() async {
+    try {
+      final email = await _authService.ultimoEmailDeLogin().timeout(const Duration(seconds: 2));
+      if (mounted && _emailController.text.isEmpty) _emailController.text = email;
+    } catch (_) {
+      // Sem e-mail lembrado, o campo fica vazio.
+    }
+  }
 
   @override
   void dispose() {
@@ -188,7 +260,7 @@ class _LoginPageState extends State<LoginPage> {
               ),
         );
         if (!mounted) return;
-        Navigator.push(
+        Navigator.pushReplacement(
           context,
           MaterialPageRoute(
             builder: (context) => HomePage(
@@ -201,8 +273,8 @@ class _LoginPageState extends State<LoginPage> {
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('E-mail ou senha incorretos.'),
+          SnackBar(
+            content: Text(_authService.mensagemErroLogin),
             backgroundColor: Colors.red,
           ),
         );
@@ -266,6 +338,7 @@ class _LoginPageState extends State<LoginPage> {
             padding: const EdgeInsets.symmetric(horizontal: 24.0),
             child: Form(
               key: _formKey,
+              autovalidateMode: AutovalidateMode.onUserInteraction,
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -315,6 +388,7 @@ class _LoginPageState extends State<LoginPage> {
                         labelText: 'Senha',
                         prefixIcon: const Icon(Icons.lock_outline),
                         suffixIcon: IconButton(
+                          tooltip: _obscurePassword ? 'Mostrar senha' : 'Ocultar senha',
                           icon: Icon(
                             _obscurePassword
                                 ? Icons.visibility_off

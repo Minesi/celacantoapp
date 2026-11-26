@@ -25,6 +25,9 @@ const {
   aplicarMesclagemVertical,
   aplicarObservacoesPorAnexo,
   codigoSequencial,
+  acompanhanteDoHistorico,
+  chaveMesDoCodigo,
+  formatarCodigoRelatorio,
   ENSAIO_POR_SUFIXO,
   condicoesDoModelo,
   ARQUIVOS_DE_TEMPLATE,
@@ -54,8 +57,9 @@ exports.cadastrarUsuario = functions.runWith({ invoker: "public" }).https.onCall
   const perfil = String((data || {}).perfil || "tecnico").trim().toLowerCase();
   const perfisValidos = new Set(["admin", "tecnico", "supervisor", "redator"]);
 
-  if (!nome || !cpf || !email || !senha || !perfisValidos.has(perfil)) {
-    throw new functions.https.HttpsError("invalid-argument", "Informe nome, CPF, e-mail, senha e perfil válidos.");
+  // CPF deixou de ser pedido no cadastro (pedido da cliente); usuários antigos mantêm o valor gravado.
+  if (!nome || !email || !senha || !perfisValidos.has(perfil)) {
+    throw new functions.https.HttpsError("invalid-argument", "Informe nome, e-mail, senha e perfil válidos.");
   }
   if (senha.length < 8 || !/[A-Z]/.test(senha) || !/[a-z]/.test(senha) || !/[!@#$&*~•]/.test(senha)) {
     throw new functions.https.HttpsError("invalid-argument", "A senha não atende aos requisitos mínimos.");
@@ -382,12 +386,20 @@ async function carregarDocumentoRelatorio(projetoId, perfilSolicitante, emailSol
   const catalogoSnapshot = await db.collection("testes_catalogo")
     .where("dominio", "==", dominioSolicitante)
     .get();
+  // Resumo salvo para o tipo de projeto ("<tipo>|<ensaio>") tem prioridade sobre o antigo (só "<ensaio>").
   const resumosPorEnsaio = {};
+  const resumosDoTipo = {};
+  const prefixoDoTipo = `${String(projeto.tipoProjeto || "")}|`;
   for (const documentoCatalogo of catalogoSnapshot.docs) {
     const item = documentoCatalogo.data() || {};
     const tipo = String(item.tipoEnsaio || "");
-    if (tipo) resumosPorEnsaio[tipo] = String(item.resumo || "");
+    if (!tipo) continue;
+    if (tipo.startsWith(prefixoDoTipo)) resumosDoTipo[tipo.slice(prefixoDoTipo.length)] = String(item.resumo || "");
+    else if (!tipo.includes("|") && !/^\s*teste\s*\d*\s*$/i.test(String(item.resumo || ""))) {
+      resumosPorEnsaio[tipo] = String(item.resumo || "");
+    }
   }
+  Object.assign(resumosPorEnsaio, Object.fromEntries(Object.entries(resumosDoTipo).filter(([, texto]) => texto.trim())));
 
   const emails = new Set([
     String(projeto.operadorResponsavel || "").toLowerCase(),
@@ -427,11 +439,35 @@ async function enriquecerProjetoParaTemplate(projeto, empresa) {
     ? await getFirestore().collection("sistemas").doc(String(projeto.sistemaId)).get()
     : null;
   const sistema = sistemaSnapshot && sistemaSnapshot.exists ? sistemaSnapshot.data() || {} : {};
+  const dominio = String(empresa.dominio || empresa.dominio_empresa || "").trim().toLowerCase();
   return {
     ...projeto,
+    codigoRelatorio: await garantirCodigoRelatorio(projeto.id, dominio),
     nomeEmpresa: empresa.nome_fantasia || empresa.nomeFantasia || projeto.cnpjEmpresa,
     sistemaNome: sistema.nome || projeto.sistemaId || "",
   };
+}
+
+// Atribui o código CCR-<MÊS><AA>-<NNN> na primeira emissão. O contador mensal (contadores/
+// relatorios_<dominio>_<AAAA-MM>) e o código do projeto são gravados na mesma transação, então duas
+// emissões simultâneas não repetem número e a reemissão mantém o código já atribuído.
+async function garantirCodigoRelatorio(projetoId, dominio) {
+  const db = getFirestore();
+  const projetoRef = db.collection("projetos").doc(String(projetoId));
+  return db.runTransaction(async (transacao) => {
+    const projetoSnapshot = await transacao.get(projetoRef);
+    const existente = String((projetoSnapshot.data() || {}).codigoRelatorio || "").trim();
+    if (existente) return existente;
+    const agora = new Date();
+    const contadorRef = db.collection("contadores")
+      .doc(`relatorios_${dominio.replace(/[^a-z0-9.-]/g, "") || "geral"}_${chaveMesDoCodigo(agora)}`);
+    const contador = await transacao.get(contadorRef);
+    const sequencia = (Number((contador.data() || {}).ultimo) || 0) + 1;
+    const codigo = formatarCodigoRelatorio(sequencia, agora);
+    transacao.set(contadorRef, { ultimo: sequencia, atualizadoEm: FieldValue.serverTimestamp() }, { merge: true });
+    transacao.update(projetoRef, { codigoRelatorio: codigo });
+    return codigo;
+  });
 }
 
 // Tipos com modelo Word do cliente (os demais usam o relatório montado pelo sistema).
@@ -506,14 +542,20 @@ async function nomeDoUsuario(email) {
   return snapshot.empty ? email : (snapshot.docs[0].data().nome || email);
 }
 
-async function listarParticipantes(emails, elaboradorEmail, empresa) {
+// Equipe executora (elaborador e técnicos) é da Celacanto; o acompanhante é da empresa atendida.
+const EMPRESA_EXECUTORA = "Celacanto Análises e Qualificações Ltda.";
+
+async function listarParticipantes(emails, elaboradorEmail, { empresaCliente = "", acompanhante = "" } = {}) {
   const elaborador = String(elaboradorEmail || '').trim().toLowerCase();
   const unicos = [...new Set(emails.map((email) => String(email || '').trim().toLowerCase()).filter(Boolean))];
-  return Promise.all(unicos.map(async (email) => ({
+  const equipe = await Promise.all(unicos.map(async (email) => ({
     nome: await nomeDoUsuario(email),
     cargo: email === elaborador ? 'Elaborador' : 'Técnico',
-    empresa: empresa || '',
+    empresa: EMPRESA_EXECUTORA,
   })));
+  return acompanhante
+    ? [...equipe, { nome: acompanhante, cargo: 'Acompanhante', empresa: empresaCliente }]
+    : equipe;
 }
 
 async function montarDadosMerge(projeto) {
@@ -550,6 +592,7 @@ async function montarDadosMerge(projeto) {
     "TAG OU NUMERO DO EQUIPAMENTO": equipamento,
     ELABORADOR: nomeElaborador,
     TECNICO: nomeTecnico,
+    ACOMPANHANTE: acompanhanteDoHistorico(historico) || "-",
     EDITAVEL: "",
     "VAI DEPENDER DE QUANTO TECNICOS EXECUTARAM O SERVIÇO": "",
     "VAI PUXAR DOS EQUIP DE CIMA": "",
@@ -564,7 +607,7 @@ async function montarDadosMerge(projeto) {
   dados.participantes = await listarParticipantes(
     [elaborador, tecnico, ...resultadosEnsaios.map((resultado) => resultado.tecnicoEmail)],
     elaborador,
-    dados.EMPRESA,
+    { empresaCliente: dados.EMPRESA, acompanhante: acompanhanteDoHistorico(historico) },
   );
   aplicarPlaceholdersDeInstrumentos(dados, instrumentos);
   aplicarPlaceholdersDeInstrumentosPorEnsaio(dados, instrumentos);

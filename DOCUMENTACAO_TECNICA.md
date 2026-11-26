@@ -56,6 +56,12 @@ graph TD
 - `loginLocal` tenta login online primeiro; só recorre à sessão do Firebase Auth em cache
   (`_auth.currentUser`) quando o erro é especificamente de rede (`network-request-failed`/`timeout`) —
   uma rejeição real de credencial (senha errada, conta desabilitada) nunca usa esse fallback.
+- A sessão é mantida entre aberturas do app: `PaginaInicial` (`main.dart`) chama
+  `AuthService.restaurarSessao()` e abre direto a `HomePage` enquanto houver `currentUser` e o usuário não
+  tiver tocado em "Sair". "Sair" (`AuthService.sair()`) só grava um marcador em `SessaoLocal`
+  (`flutter_secure_storage`); a credencial do Firebase permanece para o login offline em campo.
+  O próximo login bem-sucedido remove o marcador. Não existe limite de inatividade: a restauração lê o
+  perfil primeiro do cache local do Firestore (`Source.cache`), para não cair no login com rede lenta.
 - O domínio da empresa (`dominioEmpresa`) é extraído do e-mail (parte após `@`) e é o campo usado para
   isolar dados por empresa/tenant em todas as coleções.
 
@@ -76,7 +82,8 @@ graph TD
 3. Para cada ferramenta exigida: escaneia QR ou digita a TAG (`_processarValidacaoFerramenta` →
    `InstrumentoService.buscarPorTag`). A TAG deve começar com o prefixo esperado (`_prefixosPorTipo`).
    - Se a calibração estiver **válida**: segue.
-   - Se estiver **vencida**: solicita liberação por supervisor via TOTP online (`validarCodigoLiberacao`)
+   - Se estiver **vencida**: supervisor/admin apenas informam o motivo do uso (sem código; fica no histórico com
+     método `privilegio_perfil`). O técnico solicita liberação por supervisor via TOTP online (`validarCodigoLiberacao`)
      ou via autorização offline assinada (`validarAutorizacaoOffline`) quando houver um `projetoId`.
      No modo offline, o técnico gera uma solicitação contextual; o supervisor assina com Ed25519 no
      próprio dispositivo e o técnico verifica a assinatura com a chave pública previamente sincronizada.
@@ -144,22 +151,29 @@ Ajustes da reunião de 2026-10-29 com a cliente.
   | Chave | Uso |
   |---|---|
   | `pontos` | quantidade de pontos, sem máximo (recuperação/queda = 3 e visualização = 1 são fixos) |
-  | `nomeFiltro`, `dimensoesFiltro` | filtro único do ensaio fora do HVAC e do Fluxo Laminar (Pesagem, CSB); as dimensões dão área e vazão |
-  | `estado` | `repouso`, `operacao` ou `ambos` — só Contagem e Ruído; ausente = os dois |
+  | `nomeFiltro`, `dimensoesFiltro` | filtro único do ensaio fora do HVAC e dos tipos com filtros no equipamento (hoje só Capela os ignora; Fluxo Laminar, CSB e Pesagem cadastram filtros) |
+  | `estado` | `repouso`, `operacao` ou `ambos` — só Contagem e Ruído; ausente = os dois; `unico` (ruído da Capela e da Cabine de Amostragem) = sem separar por estado (`EstadosMedicao.unico`/`SEM_ESTADO`) |
   | `classe_<estado>` | Contagem: `Grau A`–`Grau D` (IN 35) ou `ISO 5`–`ISO 8` |
   | `criterioMax_<estado>`, `criterioMax5um_<estado>` | limites de 0,5 µm e 5 µm (pré-preenchidos pela classe, editáveis) |
-  | `mediaEsperada`, `localizacoes`, `criterio` | velocidade e critério livre |
+  | `localizacoes`, `criterio` | velocidade e critério livre (o campo "Critério" mostra a unidade do teste, `unidadeDoCriterio`; `Informativo` = teste sem critério, a conformidade já vem marcada como Informativo em campo). `mediaEsperada` saiu da elaboração em 26/11/2026 (o Word mostra o critério da velocidade no lugar) |
   | `velocidadeMin`, `velocidadeMax`, `desvioMax` | critério da velocidade (Fluxo Laminar, Pesagem, CSB): média mín./máx. em m/s e DPR máx. em %. Ausente = 0,36 / 0,54 / 15; apagado = sem limite daquele lado |
   | `tipoFumaca`, `sentidoFluxo` | visualização (Pesagem e Fluxo Laminar; o horizontal não usa) |
   | `equipamento.tipoFluxo` | Fluxo Laminar: `vertical` (padrão), `horizontal` ou `modulado` (chave `equipamento`, não é um ensaio) |
 
-- **Fluxo Laminar com filtros cadastrados:** o equipamento guarda os filtros em `SalaModel.filtros`
-  (classe H13/H14, dimensões e quantidade), cadastrados na seção "Equipamento" da elaboração. Avaliação e
+- **Filtros cadastrados no equipamento (Fluxo Laminar, CSB e Pesagem):** o equipamento guarda os filtros
+  em `SalaModel.filtros` (classe H13/H14, dimensões e quantidade), cadastrados na seção "Equipamento" da
+  elaboração (`_temFiltrosNoEquipamento`; o tipo de fluxo só existe no Fluxo Laminar). Projetos antigos de
+  CSB/Pesagem, sem filtros cadastrados, continuam usando `nomeFiltro`/`dimensoesFiltro` por ensaio.
+  Avaliação e
   integridade têm um ponto por unidade de filtro; a velocidade usa `pontos` por filtro
   (`NormaCalculoService`). Em campo, a conformidade da velocidade é automática e cada filtro precisa
   atender o critério sozinho (`RegrasPesagem.velocidadeConformePorFiltro` + `CriterioVelocidade`,
   espelho de `criterioDeVelocidade` no backend). O tipo de fluxo horizontal tem uma única verificação
   na visualização ("dinâmica do fluxo de ar") e não registra tempo de dissipação.
+- **Capela de Exaustão:** a velocidade pede só "Pontos por abertura" (a Capela não tem filtro, média esperada
+  nem critério livre; o critério vem de cada abertura do visor) e o Nível de Ruído não é separado em
+  repouso/operação (`estado: unico`, gravado ao salvar a elaboração). O modelo `capela_de_exausto.docx` ainda tem
+  a coluna "Estado" da tabela de ruído, que sai com "-".
 - A Indução de Contaminação vale para CSB e Fluxo Laminar.
 
 - Limites da Contagem: `lib/criterios_contagem.dart` com espelho em `functions/criterios_contagem.js`
@@ -170,6 +184,29 @@ Ajustes da reunião de 2026-10-29 com a cliente.
   e tempo de dissipação) e de paralelismo (L e X por ponto, ângulo calculado).
 - "Resumo do teste" e observações do técnico: no máximo 5 linhas (`lib/limite_observacoes.dart` e
   `LINHAS_OBSERVACAO` no backend).
+- **Resumo por tipo de projeto** (`lib/resumos_testes.dart`): o catálogo `testes_catalogo` guarda o resumo com a
+  chave `"<tipoProjeto>|<ensaio>"` em `tipoEnsaio`. Prioridade: salvo para o tipo → padrão enviado pela cliente
+  (`ResumosTestes.padroes`) → registro antigo sem tipo (textos "teste N" são ignorados). O backend
+  (`carregarDocumentoRelatorio`) aplica a mesma prioridade.
+- **Tipo "Cabine" na elaboração:** Segurança Biológica, Pesagem e Amostragem aparecem como subtipo de "Cabine"
+  (`EnsaioModel.tiposDaElaboracao`/`subtiposCabine`). O projeto continua gravado com o subtipo
+  (`Cabine de Pesagem` etc.), então modelo Word, regras e projetos antigos não mudam.
+- **Pré-visualização:** ao lado do formulário em desktop ou em telas com 900 px ou mais (tablet deitado);
+  em telas menores, botão "Pré-visualizar" na barra.
+- **Identificação do equipamento:** pode ser excluída na elaboração se nenhum projeto (local ou na nuvem) a usa
+  (`SistemaService.excluirSistema`).
+- **Campo:** Contagem e Ruído com "Repouso e Operação" mostram os dois blocos de leitura juntos (sem seletor
+  de estado). No Windows a foto de evidência é um arquivo de imagem escolhido (`escolherImagemEvidencia`);
+  no celular sem câmera há a mesma opção. "Acompanhado por" (quem acompanha pela empresa atendida) é
+  informado pelo técnico na tela de Utilização e gravado no histórico (`campo: acompanhante`).
+- **Liberações:** Admin/Supervisor não usam o código do autenticador (ferramenta vencida, teste incompleto,
+  testes pendentes): só informam o motivo (`solicitarJustificativaUsoPrivilegiado`).
+- **Rascunho do ensaio em campo:** `execucao_ensaio_page.dart` guarda os valores digitados em
+  `lib/rascunho_ensaio.dart` (um JSON por projeto/sala/ensaio, em `getApplicationSupportDirectory`) a cada
+  alteração, restaura ao reabrir e apaga ao concluir/encerrar. Voltar com valores não concluídos pede
+  confirmação (`PopScope`). A elaboração também avisa ao sair sem salvar (sem rascunho persistido).
+- **TAG de teste temporária:** `InstrumentoService.tagDeTeste` (`CEL-321`) é aceita em qualquer tipo de
+  ferramenta, com validade `12/2099`, apenas no app. **Remover** antes do uso em produção.
 
 ### 4.8 Modelos Word do cliente (`functions/templates/`, `functions/modelo_cliente.js`)
 - `fluxo_laminar.docx` e `pesagem.docx` têm **uma linha por ponto** em cada tabela de resultados
@@ -182,8 +219,16 @@ Ajustes da reunião de 2026-10-29 com a cliente.
   filtro aparece **uma única vez** em célula mesclada.
 - Ruído e Contagem mostram apenas os estados escolhidos; a "Tabela de teste" tem uma linha por estado
   (`{#contagemTeste}`) com a classificação escolhida.
-- `{CODIGO SEQUENCIAL}` = CNPJ (só dígitos) + data e hora de criação do projeto em Brasília
-  (`codigoSequencial`, ex.: `11222333000181-20261108-1430`). Revisado/Aprovado ficam em branco.
+- `{CODIGO SEQUENCIAL}` = código do relatório no padrão da cliente `CCR-<MÊS><AA>-<NNN>` (ex.: `CCR-DEZ26-001`),
+  com sequência que recomeça a cada mês (horário de Brasília). É atribuído na primeira emissão por
+  `garantirCodigoRelatorio` (`functions/index.js`), numa transação com o contador
+  `contadores/relatorios_<dominio>_<AAAA-MM>`, e gravado em `projetos.codigoRelatorio` (a reemissão mantém o
+  código). Projetos ainda sem código usam o formato antigo (CNPJ + data/hora). Revisado/Aprovado ficam em branco.
+- Cada anexo começa em página nova nos 6 modelos. "Acompanhado por" usa `{ACOMPANHANTE}` (com a data da
+  execução do anexo). No Registro de Assinaturas a equipe sai como "Celacanto Análises e Qualificações Ltda." e o
+  acompanhante com a empresa atendida; a linha "Assinatura" fica em branco para assinatura manual.
+- O resultado geral de cada anexo tem a opção "( ) Informativo" (`{marca_info_<SUFIXO>}`), marcada quando o
+  técnico escolhe Informativo (`conforme = null` e `dados.informativo = true`).
 - Fora do HVAC, `{NOME DA MAQUINA}`/`{NUMERO DA MAQUINA}` usam a identificação do equipamento.
 - Todos os tipos de projeto têm modelo do cliente (`ARQUIVOS_DE_TEMPLATE` em `functions/modelo_cliente.js`,
   espelhado em `RelatorioService.templateIdParaProjeto`):
@@ -192,13 +237,19 @@ Ajustes da reunião de 2026-10-29 com a cliente.
   |---|---|---|
   | Fluxo Laminar | `fluxo_laminar` | `fluxo_laminar.docx` |
   | Cabine de Pesagem | `pesagem` | `cabine_de_pesagem.docx` |
+  | Cabine de Amostragem | `amostragem` | `cabine_de_amostragem.docx` |
   | Cabine de Segurança Biológica | `csb` | `cabine_de_seguranca_biologica.docx` |
   | Capela de Exaustão | `capela` | `capela_de_exausto.docx` |
   | HVAC (salas limpas) | `hvac` | `salas_limpas_areas_produtivas.docx` |
 
-  "Cabine de Pesagem" e "Cabine de Segurança Biológica" contêm "cabine": a ordem dos testes na escolha
-  do modelo importa. A ordem dos anexos de cada modelo fica em `ORDENS_DE_ANEXOS`.
+  "Cabine de Pesagem", "Cabine de Amostragem" e "Cabine de Segurança Biológica" contêm "cabine": a ordem dos
+  testes na escolha do modelo importa. A ordem dos anexos de cada modelo fica em `ORDENS_DE_ANEXOS`.
 - Específicos de cada modelo:
+  - **Cabine de Amostragem** (relatório CCR-OUT26-034, 23/11/2026): mesmos 8 ensaios, ordem de anexos e regras
+    da Pesagem (`EnsaioModel.usaRegrasDaPesagem`, `condicoesDePesagem`). O modelo foi derivado de
+    `cabine_de_pesagem.docx` com duas diferenças: o Nível de Ruído não tem coluna "Estado" (`estado: unico`,
+    `EnsaioModel.ruidoSemEstado`) e a contagem mostra "Valor do Limite Superior de Confiança" no lugar de
+    "Média Encontrada" (mesmo valor calculado).
   - **Capela:** velocidade por abertura do visor (`configEnsaios.velocidadeFluxo.aberturas`, com abertura %,
     área m², mínimo e máximo em m/s; 30% e 15% sugeridos). Os pontos se repetem em cada abertura.
   - **CSB:** ensaio novo `inducaoContaminacao` (penetração no lado limpo em `valor05um`, concentração do lado
@@ -265,10 +316,11 @@ Ajustes da reunião de 2026-10-29 com a cliente.
 
 | Coleção | Doc ID | Campos | Model |
 |---|---|---|---|
-| `usuarios` | `uid` do Firebase Auth | `nome`, `cpf`, `email`, `perfil`, `dominio_empresa` | [usuario_model.dart](lib/usuario_model.dart) |
+| `usuarios` | `uid` do Firebase Auth | `nome`, `cpf` (opcional; não é mais pedido no cadastro), `email`, `perfil`, `dominio_empresa` | [usuario_model.dart](lib/usuario_model.dart) |
 | `empresas` | `dominio` (parte do e-mail após `@`) | `cnpj`, `razao_social`, `nome_fantasia`, `dominio`, `projetosModelo`, `projetosFinais` | [empresa_model.dart](lib/empresa_model.dart) |
 | `instrumentos` | `tag` (maiúscula) | `tipo`, `tag`, `numeroSerie`, `numeroCertificado`, `validade` (`"MM/AAAA"`), `estaValido` (0/1), `dominio_empresa` | [instrumento_model.dart](lib/instrumento_model.dart) |
-| `projetos` | `PRJ-<timestamp ms>` | `id`, `cnpjEmpresa`, `tipoProjeto`, `ferramentasRequeridas`, `ferramentasEscaneadas`, `leiturasOcr`, `dataCriacao`, `operadorResponsavel` | [projeto_model.dart](lib/projeto_model.dart) |
+| `projetos` | `PRJ-<timestamp ms>` | `id`, `cnpjEmpresa`, `tipoProjeto`, `ferramentasRequeridas`, `ferramentasEscaneadas`, `leiturasOcr`, `dataCriacao`, `operadorResponsavel`, `codigoRelatorio` (atribuído na primeira emissão) | [projeto_model.dart](lib/projeto_model.dart) |
+| `contadores` | `relatorios_<dominio>_<AAAA-MM>` | `ultimo` (último número CCR do mês); escrita só pelas Functions | `functions/index.js` |
 | `autorizacao_chaves_offline` | `uid` do supervisor | chave pública Ed25519, domínio, estado ativo e timestamps; escrita somente por callable | `functions/index.js` |
 | `autorizacao_offline_nonces` | nonce da solicitação | registro server-only de replay/reconciliação | `functions/index.js` |
 | `liberacoes` | automático | auditoria de TOTP ou autorização offline reconciliada | `functions/index.js` |
@@ -305,6 +357,11 @@ item sobre o fallback offline).
 - **excel / csv / file_picker / share_plus** — exportação/importação em massa de ferramentas.
 
 ## 9. Histórico de manutenção relevante
+
+- 2026-11-26: ajustes da reunião de 2026-11-25 — código CCR mensal, anexo por página, "Acompanhado por",
+  calibração/assinaturas, Informativo, resumos por tipo de projeto, tipo "Cabine" com subtipo, filtro por
+  status, exclusão de identificação, foto por arquivo no desktop, Contagem/Ruído com os dois estados na tela,
+  cadastro de usuário sem CPF e liberação sem código para Admin/Supervisor (ver 4.7 e 4.8).
 
 - 2026-11: ajustes da reunião de 2026-10-29 (branch `ajustes-reuniao-2026-10-29`), em fases:
   relatórios sem supervisor e com código sequencial; elaboração por equipamento com pontos livres,

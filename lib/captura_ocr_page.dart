@@ -14,9 +14,13 @@ class ResultadoCapturaOcr {
 class CapturaOcrPage extends StatefulWidget {
   final String nomeFerramenta;
 
+  /// Leituras que ainda cabem no ensaio (pontos definidos na elaboração a partir do campo tocado).
+  final int maxLeituras;
+
   const CapturaOcrPage({
     super.key,
     required this.nomeFerramenta,
+    this.maxLeituras = 10,
   });
 
   @override
@@ -24,8 +28,8 @@ class CapturaOcrPage extends StatefulWidget {
 }
 
 class _CapturaOcrPageState extends State<CapturaOcrPage> with WidgetsBindingObserver {
-  // Teto de leituras aceitas para uma mesma ferramenta em uma única sessão de captura
-  static const int maxLeiturasPorFerramenta = 10;
+  // Teto de leituras aceitas nesta captura: os pontos restantes do ensaio.
+  int get maxLeiturasPorFerramenta => widget.maxLeituras < 1 ? 1 : widget.maxLeituras;
 
   CameraController? _cameraController;
   bool _cameraSuspensa = false;

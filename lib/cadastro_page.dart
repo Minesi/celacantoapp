@@ -23,7 +23,6 @@ class _CadastroPageState extends State<CadastroPage> {
   final AuthService _authService = AuthService();
   final _formKey = GlobalKey<FormState>();
   final _nomeController = TextEditingController();
-  final _cpfController = TextEditingController();
   final _emailController = TextEditingController();
   final _senhaController = TextEditingController();
   final _confirmaSenhaController = TextEditingController();
@@ -66,7 +65,6 @@ class _CadastroPageState extends State<CadastroPage> {
   @override
   void dispose() {
     _nomeController.dispose();
-    _cpfController.dispose();
     _emailController.dispose();
     _senhaController.dispose();
     _confirmaSenhaController.dispose();
@@ -100,7 +98,7 @@ class _CadastroPageState extends State<CadastroPage> {
       // Executa a criação da conta passando os parâmetros individuais exigidos pelo seu AuthService
       bool sucesso = await _authService.cadastrarUsuario(
         nome: _nomeController.text.trim(),
-        cpf: _cpfController.text.trim(),
+        cpf: '',
         email: _emailController.text.trim(),
         perfil: _perfilSelecionado,
         senha: _senhaController.text,
@@ -119,7 +117,6 @@ class _CadastroPageState extends State<CadastroPage> {
         
         // Limpa os campos para um próximo cadastro
         _nomeController.clear();
-        _cpfController.clear();
         _emailController.clear();
         _senhaController.clear();
         _confirmaSenhaController.clear();
@@ -161,6 +158,7 @@ class _CadastroPageState extends State<CadastroPage> {
         padding: const EdgeInsets.all(24.0),
         child: Form(
           key: _formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -175,23 +173,7 @@ class _CadastroPageState extends State<CadastroPage> {
               ),
               const SizedBox(height: 16),
 
-              // --- 2. CAMPO CPF ---
-              TextFormField(
-                controller: _cpfController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'CPF',
-                  prefixIcon: Icon(Icons.badge_outlined),
-                ),
-                validator: (value) {
-                  if (value == null || value.isEmpty) return 'Insira o CPF';
-                  if (!validarCpf(value)) return 'CPF inválido';
-                  return null;
-                },
-              ),
-              const SizedBox(height: 16),
-
-              // --- 3. CAMPO EMAIL ---
+              // --- 2. CAMPO EMAIL --- (o CPF deixou de ser pedido)
               TextFormField(
                 controller: _emailController,
                 keyboardType: TextInputType.emailAddress,

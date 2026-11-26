@@ -52,6 +52,7 @@ void main() {
     expect(RelatorioService.templateIdParaProjeto('Fluxo Laminar'), 'fluxo_laminar');
     expect(RelatorioService.templateIdParaProjeto('Cabine de Pesagem'), 'pesagem');
     expect(RelatorioService.templateIdParaProjeto('Pesagem'), 'pesagem');
+    expect(RelatorioService.templateIdParaProjeto('Cabine de Amostragem'), 'amostragem');
     expect(RelatorioService.templateIdParaProjeto('Cabine de Segurança Biológica'), 'csb');
     expect(RelatorioService.templateIdParaProjeto('Capela de Exaustão'), 'capela');
     expect(RelatorioService.templateIdParaProjeto('HVAC'), 'hvac');

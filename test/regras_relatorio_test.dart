@@ -234,17 +234,19 @@ void main() {
       expect(chave(base), isNot(chave(base, area: 'Área B')));
     });
 
-    test('filtro de listagem por CNPJ, tipo, área e data', () {
+    test('filtro de listagem por CNPJ, tipo, área, data e status', () {
       final projetos = [
-        {'cnpjEmpresa': '11', 'tipoProjeto': 'HVAC', 'area': 'Bloco A', 'dataCriacao': '2026-09-24T10:00:00'},
-        {'cnpjEmpresa': '11', 'tipoProjeto': 'Fluxo Laminar', 'area': 'Bloco A', 'dataCriacao': '2026-09-24T11:00:00'},
-        {'cnpjEmpresa': '22', 'tipoProjeto': 'HVAC', 'area': 'Bloco B', 'dataCriacao': '2026-09-25T10:00:00'},
+        {'cnpjEmpresa': '11', 'tipoProjeto': 'HVAC', 'area': 'Bloco A', 'dataCriacao': '2026-09-24T10:00:00', 'status': 'emRevisao'},
+        {'cnpjEmpresa': '11', 'tipoProjeto': 'Fluxo Laminar', 'area': 'Bloco A', 'dataCriacao': '2026-09-24T11:00:00', 'status': 'aprovado'},
+        {'cnpjEmpresa': '22', 'tipoProjeto': 'HVAC', 'area': 'Bloco B', 'dataCriacao': '2026-09-25T10:00:00', 'status': 'emRevisao'},
       ];
       expect(const FiltroProjetos(cnpj: '11').aplicar(projetos).length, 2);
       expect(const FiltroProjetos(tipoProjeto: 'HVAC').aplicar(projetos).length, 2);
       expect(const FiltroProjetos(area: 'bloco b').aplicar(projetos).length, 1);
       expect(FiltroProjetos(data: DateTime(2026, 9, 24)).aplicar(projetos).length, 2);
       expect(const FiltroProjetos(cnpj: '11', tipoProjeto: 'HVAC').aplicar(projetos).length, 1);
+      expect(const FiltroProjetos(status: 'emRevisao').aplicar(projetos).length, 2);
+      expect(const FiltroProjetos(status: 'aprovado', cnpj: '22').aplicar(projetos), isEmpty);
     });
   });
 }

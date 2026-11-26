@@ -17,6 +17,18 @@ void main() {
     expect(EstadosMedicao.doConfig(null), ['repouso', 'operacao']);
   });
 
+  test('ruído marcado como sem estado (Capela) não é medido por repouso/operação', () {
+    final capela = _equipamento({'nivelRuido': {'pontos': '5', 'estado': 'unico'}});
+    final norma = NormaCalculoService();
+    expect(EstadosMedicao.aplicavelNaSala(capela, TipoEnsaio.nivelRuido), isFalse);
+    expect(EstadosMedicao.daSala(capela, TipoEnsaio.nivelRuido), ['repouso']);
+    expect(norma.pontosExigidosParaExecucao(capela, TipoEnsaio.nivelRuido), 5);
+
+    final cabine = _equipamento({'nivelRuido': {'pontos': '5', 'estado': 'ambos'}});
+    expect(EstadosMedicao.aplicavelNaSala(cabine, TipoEnsaio.nivelRuido), isTrue);
+    expect(norma.pontosExigidosParaExecucao(cabine, TipoEnsaio.nivelRuido), 10);
+  });
+
   test('limites da IN 35 por grau e estado e da ISO 14644-1', () {
     expect(ClassificacaoContagem.limites('Grau C', 'repouso'), {'criterioMax': 352000, 'criterioMax5um': 2930});
     expect(ClassificacaoContagem.limites('Grau C', 'operacao'), {'criterioMax': 3520000, 'criterioMax5um': 29300});

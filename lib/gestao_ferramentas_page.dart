@@ -37,6 +37,8 @@ class _GestaoFerramentasPageState extends State<GestaoFerramentasPage> {
 
   List<InstrumentoModel> _listaFerramentas = [];
   bool _carregando = true;
+  String _busca = '';
+  bool _somenteVencidas = false;
 
   // Controllers para Nova Ferramenta
   final _formKeyAdd = GlobalKey<FormState>();
@@ -493,6 +495,7 @@ class _GestaoFerramentasPageState extends State<GestaoFerramentasPage> {
         padding: const EdgeInsets.all(20.0),
         child: Form(
           key: _formKeyAdd,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -549,6 +552,7 @@ class _GestaoFerramentasPageState extends State<GestaoFerramentasPage> {
         padding: const EdgeInsets.all(20.0),
         child: Form(
           key: _formKeyUpdate,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -589,30 +593,63 @@ class _GestaoFerramentasPageState extends State<GestaoFerramentasPage> {
   }
 
   Widget _buildSeccaoListaVisual() {
+    final termo = _busca.trim().toLowerCase();
+    final visiveis = _listaFerramentas.where((f) {
+      if (_somenteVencidas && InstrumentoModel.validadeEhValida(f.validade)) return false;
+      return termo.isEmpty ||
+          f.tag.toLowerCase().contains(termo) ||
+          InstrumentoModel.normalizarTipo(f.tipo).contains(InstrumentoModel.normalizarTipo(termo));
+    }).toList();
+    final vencidas = _listaFerramentas.where((f) => !InstrumentoModel.validadeEhValida(f.validade)).length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 8.0),
-          child: Text('Ativos Cadastrados no seu Domínio (${_listaFerramentas.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87)),
+          child: Text('Ativos Cadastrados no seu Domínio (${visiveis.length} de ${_listaFerramentas.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87)),
         ),
-        _listaFerramentas.isEmpty
-            ? const Card(child: ListTile(title: Text('Nenhum ativo localizado para o seu domínio organizacional.', style: TextStyle(fontStyle: FontStyle.italic, color: Colors.grey))))
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search),
+                  hintText: 'Buscar por TAG ou tipo',
+                  isDense: true,
+                ),
+                onChanged: (valor) => setState(() => _busca = valor),
+              ),
+            ),
+            const SizedBox(width: 8),
+            FilterChip(
+              label: Text('Vencidas ($vencidas)'),
+              selected: _somenteVencidas,
+              onSelected: (valor) => setState(() => _somenteVencidas = valor),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        visiveis.isEmpty
+            ? Card(child: ListTile(title: Text(_listaFerramentas.isEmpty ? 'Nenhum ativo localizado para o seu domínio organizacional.' : 'Nenhuma ferramenta encontrada com este filtro.', style: const TextStyle(fontStyle: FontStyle.italic, color: Colors.grey))))
             : ListView.builder(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                itemCount: _listaFerramentas.length,
+                itemCount: visiveis.length,
                 itemBuilder: (context, index) {
-                  final f = _listaFerramentas[index];
+                  final f = visiveis[index];
+                  final valida = InstrumentoModel.validadeEhValida(f.validade);
                   return Card(
                     margin: const EdgeInsets.symmetric(vertical: 4),
                     child: ListTile(
                       leading: CircleAvatar(backgroundColor: Colors.blue[50], child: Icon(Icons.handyman, color: Colors.blue[800])),
                       title: Text('${f.tag} — ${f.tipo}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text('Série: ${f.numeroSerie} | Certificado: ${f.numeroCertificado}\nValidade: ${f.validade}', style: const TextStyle(fontSize: 12)),
-                      trailing: Icon(
-                        Icons.check_circle,
-                        color: InstrumentoModel.validadeEhValida(f.validade) ? Colors.green : Colors.grey,
+                      subtitle: Text('Série: ${f.numeroSerie} | Certificado: ${f.numeroCertificado}\nValidade: ${f.validade}${valida ? '' : ' (VENCIDA)'}', style: const TextStyle(fontSize: 12)),
+                      trailing: Tooltip(
+                        message: valida ? 'Calibração em dia' : 'Calibração vencida',
+                        child: Icon(
+                          valida ? Icons.check_circle : Icons.warning_amber_rounded,
+                          color: valida ? Colors.green : Colors.red,
+                        ),
                       ),
                     ),
                   );

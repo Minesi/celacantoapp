@@ -85,6 +85,7 @@ Widget _app({
   required _FakeExecucaoProjetoService projetoService,
   CapturadorFotoEvidencia? capturadorFoto,
   CapturadorOcr? capturadorOcr,
+  bool usuarioPrivilegiado = false,
   String tipoProjeto = 'Fluxo Laminar',
   List<String> dimensoesPorPonto = const [],
   List<String> rotulos = const ['Ponto 1'],
@@ -109,6 +110,9 @@ Widget _app({
       ferramentasJaEscaneadas: {ensaio.ferramentasNecessarias.single: [instrumento]},
       capturadorFoto: capturadorFoto,
       capturadorOcr: capturadorOcr,
+      usuarioPrivilegiado: usuarioPrivilegiado,
+      usuarioUid: 'UID-ADMIN',
+      nomeUsuario: 'Admin Teste',
       enviarEvidencia: ({required caminhoArquivo, required caminhoStorage}) async =>
           'https://firebasestorage.googleapis.com/v0/b/teste/o/$caminhoStorage',
     ),
@@ -141,6 +145,37 @@ Future<void> _escolherOpcao(WidgetTester tester, Finder dropdown, String opcao) 
 }
 
 void main() {
+  testWidgets('voltar com valores digitados pede confirmação antes de sair', (tester) async {
+    final ensaio = EnsaioModel(
+      tipo: TipoEnsaio.luminosidade,
+      nome: 'Luminosidade',
+      ferramentasNecessarias: const ['Luxímetro'],
+    );
+    await tester.pumpWidget(_app(
+      ensaio: ensaio,
+      sala: _sala(tipo: TipoEnsaio.luminosidade),
+      database: _FakeExecucaoDatabase(),
+      projetoService: _FakeExecucaoProjetoService(),
+    ));
+    await tester.pump();
+
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    await navigator.maybePop();
+    await tester.pumpAndSettle();
+    expect(find.text('Sair do ensaio?'), findsNothing);
+
+    await tester.enterText(find.byType(TextField).first, '550');
+    await tester.pump();
+    await navigator.maybePop();
+    await tester.pumpAndSettle();
+    expect(find.text('Sair do ensaio?'), findsOneWidget);
+
+    await tester.tap(find.text('Continuar editando'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sair do ensaio?'), findsNothing);
+    expect(find.text('550'), findsOneWidget);
+  });
+
   testWidgets('usa capturador fake e exibe foto como anexada', (tester) async {
     var capturas = 0;
     final database = _FakeExecucaoDatabase();
@@ -190,16 +225,12 @@ void main() {
     ));
     await tester.pump();
 
-    await tester.enterText(find.bySemanticsLabel('Ponto 1 — 0,5µm'), '10');
-    await tester.enterText(find.bySemanticsLabel('5µm'), '1');
-    final estadoDropdown = find.byType(DropdownButtonFormField<String>);
-    await tester.ensureVisible(estadoDropdown);
-    await tester.tap(estadoDropdown);
-    await tester.pump();
-    await tester.tap(find.text('Operação').last);
-    await tester.pump();
-    await tester.enterText(find.bySemanticsLabel('Ponto 1 — 0,5µm'), '20');
-    await tester.enterText(find.bySemanticsLabel('5µm'), '2');
+    await tester.enterText(find.bySemanticsLabel('Repouso — Ponto 1 — 0,5µm'), '10');
+    await tester.enterText(find.bySemanticsLabel('Repouso — 5µm'), '1');
+    // Os dois estados ficam na mesma tela, sem seletor.
+    expect(find.text('Estado da medição'), findsNothing);
+    await tester.enterText(find.bySemanticsLabel('Operação — Ponto 1 — 0,5µm'), '20');
+    await tester.enterText(find.bySemanticsLabel('Operação — 5µm'), '2');
 
     final conformidadeDropdown = find.text('Selecione');
     await tester.ensureVisible(conformidadeDropdown);
@@ -517,30 +548,32 @@ void main() {
     expect(_dropdownComRotulo('1 - O sentido do fluxo de ar é para o interior da capela'), findsOneWidget);
   });
 
-  testWidgets('velocidade da Pesagem usa o critério da média e calcula a vazão do filtro', (tester) async {
-    final database = _FakeExecucaoDatabase();
-    final projetoService = _FakeExecucaoProjetoService();
-    await tester.pumpWidget(_app(
-      ensaio: _ensaioVelocidade(),
-      sala: _sala(tipo: TipoEnsaio.velocidadeFluxo),
-      database: database,
-      projetoService: projetoService,
-      tipoProjeto: EnsaioModel.tipoPesagem,
-      dimensoesPorPonto: const ['1250 x 730'],
-    ));
-    await tester.pump();
+  for (final tipoProjeto in [EnsaioModel.tipoPesagem, EnsaioModel.tipoAmostragem]) {
+    testWidgets('velocidade da $tipoProjeto usa o critério da média e calcula a vazão do filtro', (tester) async {
+      final database = _FakeExecucaoDatabase();
+      final projetoService = _FakeExecucaoProjetoService();
+      await tester.pumpWidget(_app(
+        ensaio: _ensaioVelocidade(),
+        sala: _sala(tipo: TipoEnsaio.velocidadeFluxo),
+        database: database,
+        projetoService: projetoService,
+        tipoProjeto: tipoProjeto,
+        dimensoesPorPonto: const ['1250 x 730'],
+      ));
+      await tester.pump();
 
-    await tester.enterText(find.bySemanticsLabel('Ponto 1'), '0.46');
-    final concluir = find.text('Concluir Ensaio');
-    await tester.ensureVisible(concluir);
-    await tester.tap(concluir);
-    await tester.pumpAndSettle();
+      await tester.enterText(find.bySemanticsLabel('Ponto 1'), '0.46');
+      final concluir = find.text('Concluir Ensaio');
+      await tester.ensureVisible(concluir);
+      await tester.tap(concluir);
+      await tester.pumpAndSettle();
 
-    final resultado = projetoService.resultados.single;
-    expect(resultado.conforme, isTrue);
-    final vazoes = resultado.dados['vazaoPorFiltro'] as List;
-    expect((vazoes.single as Map)['vazaoM3h'] as double, closeTo(1511.1, 0.01));
-  });
+      final resultado = projetoService.resultados.single;
+      expect(resultado.conforme, isTrue);
+      final vazoes = resultado.dados['vazaoPorFiltro'] as List;
+      expect((vazoes.single as Map)['vazaoM3h'] as double, closeTo(1511.1, 0.01));
+    });
+  }
 
   testWidgets('paralelismo da Pesagem calcula o ângulo por L e X e reprova acima de 14°', (tester) async {
     final database = _FakeExecucaoDatabase();
@@ -594,14 +627,8 @@ void main() {
     ));
     await tester.pump();
 
-    await tester.enterText(find.bySemanticsLabel('Ponto 1 (dB)'), '70');
-    final estadoDropdown = find.byType(DropdownButtonFormField<String>);
-    await tester.ensureVisible(estadoDropdown);
-    await tester.tap(estadoDropdown);
-    await tester.pump();
-    await tester.tap(find.text('Operação').last);
-    await tester.pump();
-    await tester.enterText(find.bySemanticsLabel('Ponto 1 (dB)'), '72');
+    await tester.enterText(find.bySemanticsLabel('Repouso — Ponto 1 (dB)'), '70');
+    await tester.enterText(find.bySemanticsLabel('Operação — Ponto 1 (dB)'), '72');
     final concluir = find.text('Concluir Ensaio');
     await tester.ensureVisible(concluir);
     await tester.tap(concluir);
@@ -620,7 +647,7 @@ void main() {
       sala: _sala(tipo: TipoEnsaio.velocidadeFluxo),
       database: database,
       projetoService: projetoService,
-      capturadorOcr: (context, nomeFerramenta) async =>
+      capturadorOcr: (context, nomeFerramenta, maxLeituras) async =>
           const ResultadoCapturaOcr(valores: ['0.46'], digitadosManualmente: [false]),
     ));
     await tester.pump();
@@ -632,6 +659,127 @@ void main() {
     expect(database.pontos.single['valor05um'], '0.46');
     final leituras = projetoService.historicos.single.detalhes['leituras'] as List;
     expect(leituras.single['origem05um'], 'ocr');
+  });
+
+  testWidgets('câmera aceita só os pontos definidos na elaboração, a partir do campo tocado', (tester) async {
+    final limites = <int>[];
+    await tester.pumpWidget(_app(
+      ensaio: EnsaioModel(
+        tipo: TipoEnsaio.nivelRuido,
+        nome: 'Nível de Ruído',
+        ferramentasNecessarias: const ['Decibelímetro'],
+      ),
+      sala: SalaModel(
+        id: 'S1',
+        nome: 'Sala 1',
+        area: 10,
+        volume: 30,
+        grau: GrauSala.d,
+        configEnsaios: const {'nivelRuido': {'pontos': '3', 'estado': 'repouso'}},
+      ),
+      database: _FakeExecucaoDatabase(),
+      projetoService: _FakeExecucaoProjetoService(),
+      rotulos: const ['Ponto 1', 'Ponto 2', 'Ponto 3'],
+      filtroIds: const [null, null, null],
+      capturadorOcr: (context, nomeFerramenta, maxLeituras) async {
+        limites.add(maxLeituras);
+        return null;
+      },
+    ));
+    await tester.pump();
+
+    final camera = find.byIcon(Icons.document_scanner_outlined);
+    expect(camera, findsNWidgets(3));
+    await tester.tap(camera.first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(camera.last);
+    await tester.tap(camera.last);
+    await tester.pumpAndSettle();
+
+    expect(limites, [3, 1]);
+  });
+
+  testWidgets('critério "Informativo" da elaboração já marca o teste como informativo', (tester) async {
+    final projetoService = _FakeExecucaoProjetoService();
+    await tester.pumpWidget(_app(
+      ensaio: EnsaioModel(tipo: TipoEnsaio.luminosidade, nome: 'Luminosidade', ferramentasNecessarias: const ['Luxímetro']),
+      sala: SalaModel(
+        id: 'S1',
+        nome: 'Sala 1',
+        area: 10,
+        volume: 30,
+        grau: GrauSala.d,
+        configEnsaios: const {'luminosidade': {'pontos': '1', 'criterio': ' informativo '}},
+      ),
+      database: _FakeExecucaoDatabase(),
+      projetoService: projetoService,
+    ));
+    await tester.pump();
+
+    await tester.enterText(find.bySemanticsLabel('Ponto 1 (lux)'), '420');
+    final concluir = find.text('Concluir Ensaio');
+    await tester.ensureVisible(concluir);
+    await tester.tap(concluir);
+    await tester.pumpAndSettle();
+
+    final resultado = projetoService.resultados.single;
+    expect(resultado.conforme, isNull);
+    expect(resultado.dados['informativo'], isTrue);
+  });
+
+  testWidgets('Informativo grava o teste sem conformidade, mesmo com critério calculado', (tester) async {
+    final database = _FakeExecucaoDatabase();
+    final projetoService = _FakeExecucaoProjetoService();
+    await tester.pumpWidget(_app(
+      ensaio: _ensaioVelocidade(),
+      sala: _sala(tipo: TipoEnsaio.velocidadeFluxo),
+      database: database,
+      projetoService: projetoService,
+      tipoProjeto: EnsaioModel.tipoPesagem,
+      dimensoesPorPonto: const ['1250 x 730'],
+    ));
+    await tester.pump();
+
+    await tester.enterText(find.bySemanticsLabel('Ponto 1'), '0.46');
+    final conformidade = find.text('Selecione');
+    await tester.ensureVisible(conformidade);
+    await tester.tap(conformidade);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Informativo').last);
+    await tester.pumpAndSettle();
+    final concluir = find.text('Concluir Ensaio');
+    await tester.ensureVisible(concluir);
+    await tester.tap(concluir);
+    await tester.pumpAndSettle();
+
+    final resultado = projetoService.resultados.single;
+    expect(resultado.conforme, isNull);
+    expect(resultado.dados['informativo'], isTrue);
+  });
+
+  testWidgets('Admin/Supervisor encerra incompleto só com o motivo, sem código do autenticador', (tester) async {
+    final database = _FakeExecucaoDatabase();
+    final projetoService = _FakeExecucaoProjetoService();
+    await tester.pumpWidget(_app(
+      ensaio: _ensaioVelocidade(),
+      sala: _sala(tipo: TipoEnsaio.velocidadeFluxo),
+      database: database,
+      projetoService: projetoService,
+      usuarioPrivilegiado: true,
+    ));
+    await tester.pump();
+
+    final encerrar = find.text('Encerrar Incompleto (registra o motivo)');
+    await tester.ensureVisible(encerrar);
+    await tester.tap(encerrar);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('código do autenticador do Supervisor/Admin para encerrar'), findsNothing);
+    await tester.enterText(find.widgetWithText(TextField, 'Motivo do encerramento'), 'Equipamento indisponível');
+    await tester.tap(find.text('Encerrar'));
+    await tester.pumpAndSettle();
+
+    expect(projetoService.resultados, hasLength(1));
   });
 
   testWidgets('valor digitado à mão fica marcado como manual no histórico', (tester) async {

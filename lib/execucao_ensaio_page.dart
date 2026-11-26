@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -14,6 +15,7 @@ import 'history_entry_model.dart';
 import 'instrumento_model.dart';
 import 'integridade_pesagem_form.dart';
 import 'limite_observacoes.dart';
+import 'rascunho_ensaio.dart';
 import 'regras_pesagem.dart';
 import 'resultado_ensaio_model.dart';
 import 'sala_model.dart';
@@ -23,7 +25,11 @@ import 'validacao_ensaio_service.dart';
 
 typedef CapturadorFotoEvidencia = Future<String?> Function(BuildContext context);
 
-typedef CapturadorOcr = Future<ResultadoCapturaOcr?> Function(BuildContext context, String nomeFerramenta);
+typedef CapturadorOcr = Future<ResultadoCapturaOcr?> Function(
+  BuildContext context,
+  String nomeFerramenta,
+  int maxLeituras,
+);
 
 typedef EnviadorEvidencia =
     Future<String> Function({
@@ -69,6 +75,10 @@ class ExecucaoEnsaioPage extends StatefulWidget {
   final List<String> dimensoesPorPonto;
   final EnviadorEvidencia? enviarEvidencia;
 
+  /// Admin/Supervisor liberam o encerramento incompleto sem código do autenticador (só o motivo).
+  final bool usuarioPrivilegiado;
+  final String usuarioUid;
+  final String nomeUsuario;
   const ExecucaoEnsaioPage({
     super.key,
     required this.projetoId,
@@ -88,6 +98,9 @@ class ExecucaoEnsaioPage extends StatefulWidget {
     this.capturadorOcr,
     this.dimensoesPorPonto = const [],
     this.enviarEvidencia,
+    this.usuarioPrivilegiado = false,
+    this.usuarioUid = '',
+    this.nomeUsuario = '',
   });
 
   @override
@@ -105,6 +118,9 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
   late TextEditingController _concentracaoController;
   late TextEditingController _vazaoCriterioController;
   bool? _conforme;
+  // Teste registrado sem julgamento de conformidade: grava conforme = null e dados.informativo.
+  // Já vem marcado quando o elaborador escreveu "Informativo" no critério.
+  late bool _informativo = criterioEhInformativo(widget.sala.configEnsaios[widget.ensaio.tipo.name]?['criterio']);
   // Estados escolhidos na elaboração (Contagem e Ruído); demais ensaios usam um único estado.
   late final List<String> _estadosContagem = EstadosMedicao.daSala(widget.sala, widget.ensaio.tipo);
   late String _estadoContagem = _estadosContagem.first;
@@ -117,6 +133,171 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
   final TextEditingController _tempoDissipacaoController = TextEditingController();
   final TextEditingController _tempoRecuperacaoController = TextEditingController();
   late List<TextEditingController> _controllersDistancias;
+
+  late final String _chaveRascunho = RascunhoEnsaio.chave(widget.projetoId, widget.sala.id, widget.ensaio.tipo.name);
+  Timer? _temporizadorRascunho;
+  bool _alterado = false;
+  bool _restaurando = true;
+  bool _finalizado = false;
+
+  Map<String, List<TextEditingController>> get _gruposPrincipais =>
+      _ehDuploEstado ? _contagemPrincipaisPorEstado : {'unico': _controllersPrincipais};
+  Map<String, List<TextEditingController>> get _gruposSecundarios =>
+      _ehDuploEstado ? _contagemSecundariosPorEstado : {'unico': _controllersSecundarios};
+
+  Iterable<TextEditingController> get _controllersDoRascunho => [
+        ..._gruposPrincipais.values.expand((lista) => lista),
+        ..._gruposSecundarios.values.expand((lista) => lista),
+        ..._controllersDistancias,
+        _observacoesController,
+        _frequenciaController,
+        _concentracaoController,
+        _vazaoCriterioController,
+        _tempoDissipacaoController,
+        _tempoRecuperacaoController,
+      ];
+
+  void _marcarAlterado() {
+    if (_restaurando || _finalizado) return;
+    if (!_alterado && mounted) setState(() => _alterado = true);
+    _alterado = true;
+    _temporizadorRascunho?.cancel();
+    _temporizadorRascunho = Timer(const Duration(milliseconds: 500), _gravarRascunho);
+  }
+
+  Map<String, dynamic> _instantaneoRascunho() => {
+        'principais': {
+          for (final e in _gruposPrincipais.entries) e.key: [for (final c in e.value) c.text],
+        },
+        'secundarios': {
+          for (final e in _gruposSecundarios.entries) e.key: [for (final c in e.value) c.text],
+        },
+        'distancias': [for (final c in _controllersDistancias) c.text],
+        'frequencia': _frequenciaController.text,
+        'concentracao': _concentracaoController.text,
+        'vazaoCriterio': _vazaoCriterioController.text,
+        'observacoes': _observacoesController.text,
+        'tempoDissipacao': _tempoDissipacaoController.text,
+        'tempoRecuperacao': _tempoRecuperacaoController.text,
+        'conforme': _conforme,
+        'informativo': _informativo,
+        'estado': _estadoContagem,
+        'verificacoes': _verificacoesVisualizacao,
+        'foto': _fotoEvidenciaUrl,
+      };
+
+  Future<void> _gravarRascunho() async {
+    if (_finalizado) return;
+    await RascunhoEnsaio.salvar(_chaveRascunho, _instantaneoRascunho());
+  }
+
+  /// Valores do rascunho (mais recentes que os já gravados) preenchem os campos; vazios não apagam nada.
+  void _aplicarRascunho(Map<String, dynamic> rascunho) {
+    void preencherGrupos(Map<String, List<TextEditingController>> grupos, dynamic bruto) {
+      if (bruto is! Map) return;
+      for (final grupo in grupos.entries) {
+        final valores = bruto[grupo.key];
+        if (valores is! List) continue;
+        for (var i = 0; i < grupo.value.length && i < valores.length; i++) {
+          final texto = valores[i]?.toString() ?? '';
+          if (texto.isNotEmpty) grupo.value[i].text = texto;
+        }
+      }
+    }
+
+    void preencher(TextEditingController controller, dynamic valor) {
+      final texto = valor?.toString() ?? '';
+      if (texto.isNotEmpty) controller.text = texto;
+    }
+
+    preencherGrupos(_gruposPrincipais, rascunho['principais']);
+    preencherGrupos(_gruposSecundarios, rascunho['secundarios']);
+    final distancias = rascunho['distancias'];
+    if (distancias is List) {
+      for (var i = 0; i < _controllersDistancias.length && i < distancias.length; i++) {
+        preencher(_controllersDistancias[i], distancias[i]);
+      }
+    }
+    preencher(_frequenciaController, rascunho['frequencia']);
+    preencher(_concentracaoController, rascunho['concentracao']);
+    preencher(_vazaoCriterioController, rascunho['vazaoCriterio']);
+    preencher(_observacoesController, rascunho['observacoes']);
+    preencher(_tempoDissipacaoController, rascunho['tempoDissipacao']);
+    preencher(_tempoRecuperacaoController, rascunho['tempoRecuperacao']);
+    if (rascunho['conforme'] is bool) _conforme = rascunho['conforme'] as bool;
+    if (rascunho['informativo'] == true) _informativo = true;
+    final verificacoes = rascunho['verificacoes'];
+    if (verificacoes is List) {
+      for (var i = 0; i < verificacoes.length && i < _verificacoesVisualizacao.length; i++) {
+        if (verificacoes[i] is bool) _verificacoesVisualizacao[i] = verificacoes[i] as bool;
+      }
+    }
+    final foto = rascunho['foto']?.toString() ?? '';
+    if (foto.isNotEmpty && (_fotoEvidenciaUrl ?? '').isEmpty) _fotoEvidenciaUrl = foto;
+    if (_ehDuploEstado && _estadosContagem.contains(rascunho['estado']?.toString())) {
+      _estadoContagem = rascunho['estado'].toString();
+      _controllersPrincipais = _contagemPrincipaisPorEstado[_estadoContagem]!;
+      _controllersSecundarios = _contagemSecundariosPorEstado[_estadoContagem]!;
+    }
+  }
+
+  Future<void> _carregarEstadoInicial() async {
+    await _carregarPontosExistentes();
+    await _carregarResultadoExistente();
+    _restaurando = false;
+    final rascunho = await RascunhoEnsaio.ler(_chaveRascunho);
+    if (!mounted || rascunho == null) return;
+    _restaurando = true;
+    setState(() => _aplicarRascunho(rascunho));
+    _restaurando = false;
+    setState(() => _alterado = true);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Rascunho recuperado: os valores digitados antes foram restaurados.')),
+    );
+  }
+
+  Future<bool> _confirmarSaida() async {
+    final sair = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sair do ensaio?'),
+        content: const Text(
+          'O ensaio ainda não foi concluído. Os valores digitados ficam salvos como rascunho neste '
+          'aparelho e voltam quando você reabrir o ensaio.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Continuar editando')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Sair')),
+        ],
+      ),
+    );
+    return sair == true;
+  }
+
+  /// O que ainda falta para concluir, em frases curtas e na ordem em que o técnico resolve.
+  List<String> _pendenciasConclusao(ResultadoValidacaoEnsaio validacao) {
+    final pendencias = <String>[];
+    var pontosVazios = 0;
+    for (final lista in _gruposPrincipais.values) {
+      pontosVazios += lista.where((c) => c.text.trim().isEmpty).length;
+    }
+    if (pontosVazios > 0) {
+      pendencias.add('Preencha $pontosVazios ponto${pontosVazios == 1 ? '' : 's'} de medição.');
+    }
+    if (_temValorSecundario) {
+      var vazios = 0;
+      for (final lista in _gruposSecundarios.values) {
+        vazios += lista.where((c) => c.text.trim().isEmpty).length;
+      }
+      if (vazios > 0) pendencias.add('Preencha $vazios valor${vazios == 1 ? '' : 'es'} secundário${vazios == 1 ? '' : 's'}.');
+    }
+    for (final tipo in widget.ensaio.ferramentasNecessarias) {
+      if (_instrumentosPorTipo[tipo]?.isEmpty ?? true) pendencias.add('Vincule a ferramenta: $tipo.');
+    }
+    if (_exigeFotoEvidencia && (_fotoEvidenciaUrl ?? '').isEmpty) pendencias.add('Anexe a foto de evidência.');
+    if (validacao.conforme == null && _conforme == null && !_informativo) pendencias.add('Selecione a conformidade.');
+    return pendencias;
+  }
 
   bool get _ehContagemParticulas => widget.ensaio.tipo == TipoEnsaio.contagemParticulas;
   bool get _ehTemperaturaUmidade => widget.ensaio.tipo == TipoEnsaio.temperaturaUmidade;
@@ -138,13 +319,13 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
           ? 'Umidade (%UR)'
           : 'Concentração no lado sujo (μg/l)';
   bool get _ehRuido => widget.ensaio.tipo == TipoEnsaio.nivelRuido;
-  bool get _ehDuploEstado => EstadosMedicao.aplicavel(widget.ensaio.tipo);
+  bool get _ehDuploEstado => EstadosMedicao.aplicavelNaSala(widget.sala, widget.ensaio.tipo);
   bool get _exigeFotoEvidencia => ensaioExigeFotoEvidencia(widget.ensaio.tipo);
   bool get _ehRecuperacaoOuEnergia =>
       widget.ensaio.tipo == TipoEnsaio.recuperacaoParticulas || widget.ensaio.tipo == TipoEnsaio.quedaEnergia;
   bool get _permiteValorNegativo => widget.ensaio.tipo == TipoEnsaio.pressao;
   bool get _resultadoTextual => widget.ensaio.tipo == TipoEnsaio.visualizacaoFluxo;
-  bool get _ehPesagem => widget.tipoProjeto == EnsaioModel.tipoPesagem;
+  bool get _ehPesagem => EnsaioModel.usaRegrasDaPesagem(widget.tipoProjeto);
   // Pesagem e Fluxo Laminar usam os mesmos campos próprios de visualização (verificações e tempo
   // de dissipação) e de paralelismo (L e X por ponto), que preenchem as tabelas dos dois modelos.
   bool get _temCamposDeCabine => widget.tipoProjeto != EnsaioModel.tipoHvac;
@@ -206,8 +387,10 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
     _frequenciaController = TextEditingController();
     _concentracaoController = TextEditingController();
     _vazaoCriterioController = TextEditingController();
-    _carregarPontosExistentes();
-    _carregarResultadoExistente();
+    for (final controller in _controllersDoRascunho) {
+      controller.addListener(_marcarAlterado);
+    }
+    unawaited(_carregarEstadoInicial());
   }
 
   Future<void> _carregarPontosExistentes() async {
@@ -237,6 +420,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
     final dados = resultado['dados'] is Map ? Map<String, dynamic>.from(resultado['dados']) : const <String, dynamic>{};
     setState(() {
       if (resultado['conforme'] is bool) _conforme = resultado['conforme'] as bool;
+      _informativo = resultado['conforme'] == null && dados['informativo'] == true;
       _observacoesController.text = resultado['observacoes']?.toString() ?? '';
       _frequenciaController.text = dados['frequencia']?.toString() ?? '';
       _concentracaoController.text = dados['concentracao']?.toString() ?? '';
@@ -268,6 +452,8 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
 
   @override
   void dispose() {
+    _temporizadorRascunho?.cancel();
+    if (_alterado && !_finalizado) unawaited(RascunhoEnsaio.salvar(_chaveRascunho, _instantaneoRascunho()));
     if (_ehDuploEstado) {
       for (final controllers in _contagemPrincipaisPorEstado.values) {
         for (final controller in controllers) {
@@ -300,15 +486,6 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
 
   String _normalizarEstado(dynamic estado) =>
       _estadosContagem.contains(estado?.toString()) ? estado.toString() : _estadosContagem.first;
-
-  void _selecionarEstadoContagem(String? estado) {
-    if (!_ehDuploEstado || estado == null || !_estadosContagem.contains(estado)) return;
-    setState(() {
-      _estadoContagem = estado;
-      _controllersPrincipais = _contagemPrincipaisPorEstado[estado]!;
-      _controllersSecundarios = _contagemSecundariosPorEstado[estado]!;
-    });
-  }
 
   Future<void> _anexarFotoEvidencia() async {
     final capturador = widget.capturadorFoto ?? abrirCapturaFotoEvidencia;
@@ -348,35 +525,113 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
   String _chaveLeitura(String estado, bool secundario, int indice) =>
       '${_ehDuploEstado ? estado : 'unico'}|${secundario ? 'secundario' : 'principal'}|$indice';
 
-  Widget _botaoCamera(int indice, {bool secundario = false}) => IconButton(
+  /// Campos de leitura de um estado (no ensaio sem estado, os controllers únicos).
+  List<Widget> _camposDeLeitura(String estado, {String prefixo = ''}) {
+    final principais = _principaisDo(estado);
+    final secundarios = _secundariosDo(estado);
+    return List.generate(principais.length, (i) {
+      if (_temValorSecundario) {
+        return Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: principais[i],
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  textInputAction: TextInputAction.next,
+                  onChanged: (_) => _origemLeituras[_chaveLeitura(estado, false, i)] = 'manual',
+                  decoration: InputDecoration(
+                    labelText: '$prefixo${_rotuloPrincipal(i)}',
+                    suffixIcon: _botaoCamera(i, estado: estado),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  controller: secundarios[i],
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  textInputAction: TextInputAction.next,
+                  onChanged: (_) => _origemLeituras[_chaveLeitura(estado, true, i)] = 'manual',
+                  decoration: InputDecoration(
+                    labelText: '$prefixo$_rotuloSecundario',
+                    suffixIcon: _botaoCamera(i, secundario: true, estado: estado),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: TextField(
+          controller: principais[i],
+          textInputAction: TextInputAction.next,
+          keyboardType: _resultadoTextual
+              ? TextInputType.text
+              : TextInputType.numberWithOptions(decimal: true, signed: _permiteValorNegativo),
+          onChanged: (_) => _origemLeituras[_chaveLeitura(estado, false, i)] = 'manual',
+          decoration: InputDecoration(
+            suffixIcon: _usaLeituraPorCamera ? _botaoCamera(i, estado: estado) : null,
+            labelText: prefixo +
+                switch (widget.ensaio.tipo) {
+                  TipoEnsaio.paralelismoFluxo => '${_rotuloDoIndice(i)} (°)',
+                  TipoEnsaio.luminosidade => '${_rotuloDoIndice(i)} (lux)',
+                  TipoEnsaio.nivelRuido => '${_rotuloDoIndice(i)} (dB)',
+                  _ => _rotuloDoIndice(i),
+                },
+            helperText: _permiteValorNegativo
+                ? 'Use valor negativo se o fluxo estiver invertido'
+                : _resultadoTextual
+                    ? 'Ex.: Conforme / Não conforme'
+                    : null,
+          ),
+        ),
+      );
+    });
+  }
+
+  Widget _botaoCamera(int indice, {bool secundario = false, String? estado}) => IconButton(
         tooltip: 'Ler com a câmera',
         icon: const Icon(Icons.document_scanner_outlined),
-        onPressed: _salvando || _enviandoFoto ? null : () => _lerComCamera(indice, secundario: secundario),
+        onPressed: _salvando || _enviandoFoto
+            ? null
+            : () => _lerComCamera(indice, secundario: secundario, estado: estado ?? _estadoContagem),
       );
 
-  Future<void> _lerComCamera(int indiceInicial, {bool secundario = false}) async {
+  List<TextEditingController> _principaisDo(String estado) =>
+      _ehDuploEstado ? _contagemPrincipaisPorEstado[estado]! : _controllersPrincipais;
+  List<TextEditingController> _secundariosDo(String estado) =>
+      _ehDuploEstado ? _contagemSecundariosPorEstado[estado]! : _controllersSecundarios;
+
+  Future<void> _lerComCamera(int indiceInicial, {bool secundario = false, required String estado}) async {
     final nomeFerramenta = widget.ensaio.ferramentasNecessarias.isEmpty
         ? widget.ensaio.nome
         : widget.ensaio.ferramentasNecessarias.first;
     final capturador = widget.capturadorOcr ?? _abrirCapturaOcr;
-    final resultado = await capturador(context, nomeFerramenta);
+    final controllers = secundario ? _secundariosDo(estado) : _principaisDo(estado);
+    // Só os pontos definidos na elaboração, a partir do campo tocado.
+    final restantes = controllers.length - indiceInicial;
+    if (restantes < 1) return;
+    final resultado = await capturador(context, nomeFerramenta, restantes);
     if (resultado == null || !mounted) return;
-    final controllers = secundario ? _controllersSecundarios : _controllersPrincipais;
     setState(() {
       for (var k = 0; k < resultado.valores.length; k++) {
         final indice = indiceInicial + k;
         if (indice >= controllers.length) break;
         controllers[indice].text = resultado.valores[k];
-        _origemLeituras[_chaveLeitura(_estadoContagem, secundario, indice)] =
+        _origemLeituras[_chaveLeitura(estado, secundario, indice)] =
             resultado.digitadosManualmente[k] ? 'manual' : 'ocr';
       }
     });
   }
 
-  Future<ResultadoCapturaOcr?> _abrirCapturaOcr(BuildContext contexto, String nomeFerramenta) =>
+  Future<ResultadoCapturaOcr?> _abrirCapturaOcr(BuildContext contexto, String nomeFerramenta, int maxLeituras) =>
       Navigator.push<ResultadoCapturaOcr>(
         contexto,
-        MaterialPageRoute(builder: (_) => CapturaOcrPage(nomeFerramenta: nomeFerramenta)),
+        MaterialPageRoute(builder: (_) => CapturaOcrPage(nomeFerramenta: nomeFerramenta, maxLeituras: maxLeituras)),
       );
 
   void _atualizarResultadoVisualizacao() {
@@ -432,10 +687,13 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
                 DropdownMenuItem<bool?>(value: true, child: Text('Conforme')),
                 DropdownMenuItem<bool?>(value: false, child: Text('Não conforme')),
               ],
-              onChanged: (valor) => setState(() {
-                _verificacoesVisualizacao[i] = valor;
-                _atualizarResultadoVisualizacao();
-              }),
+              onChanged: (valor) {
+                setState(() {
+                  _verificacoesVisualizacao[i] = valor;
+                  _atualizarResultadoVisualizacao();
+                });
+                _marcarAlterado();
+              },
             ),
           ),
         if (!_ehFluxoHorizontal)
@@ -496,7 +754,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
         widget.ensaio.ferramentasNecessarias.every((tipo) => (_instrumentosPorTipo[tipo]?.isNotEmpty ?? false));
     final validacao = _validarTodosPontos();
     return principaisOk && secundariosOk && fotoOk && ferramentasOk && validacao.valido &&
-        (validacao.conforme != null || _conforme != null);
+        (validacao.conforme != null || _conforme != null || _informativo);
   }
 
   ResultadoValidacaoEnsaio _validarPontos() {
@@ -609,6 +867,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
       dados['integridade'] = _integridade;
     }
     if (_ehRecuperacao) dados['tempoRecuperacao'] = _tempoRecuperacaoController.text.trim();
+    if (_informativo) dados['informativo'] = true;
     if (_ehVisualizacaoPesagem) {
       dados['verificacoesVisualizacao'] = List<bool?>.of(_verificacoesVisualizacao);
       dados['tempoDissipacao'] = _tempoDissipacaoController.text.trim();
@@ -713,7 +972,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
         projetoId: widget.projetoId,
         salaId: widget.sala.id,
         ensaioTipo: widget.ensaio.tipo.name,
-        conforme: _conforme,
+        conforme: _informativo ? null : _conforme,
         observacoes: _observacoesController.text.trim(),
         tecnicoEmail: widget.tecnicoEmail,
         dataHora: DateTime.now(),
@@ -750,12 +1009,17 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
       );
       return;
     }
-    if (validacao.conforme != null) _conforme = validacao.conforme;
-    if (!_todosCamposPreenchidos) {
+    // A conformidade calculada pelos critérios só não se aplica quando o técnico marcou "Informativo".
+    if (validacao.conforme != null && !_informativo) _conforme = validacao.conforme;
+    final pendencias = _pendenciasConclusao(validacao);
+    if (pendencias.isNotEmpty || !_todosCamposPreenchidos) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Preencha todos os campos, escaneie as ferramentas, selecione a conformidade e anexe a foto exigida.'),
+        SnackBar(
+          content: Text(
+            pendencias.isEmpty ? 'Revise os campos do ensaio antes de concluir.' : 'Falta: ${pendencias.join(' ')}',
+          ),
           backgroundColor: Colors.amber,
+          duration: const Duration(seconds: 6),
         ),
       );
       return;
@@ -763,31 +1027,54 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
 
     setState(() => _salvando = true);
     await _persistirPontos();
+    await _descartarRascunho();
 
     if (!mounted) return;
     Navigator.of(context).pop(ResultadoExecucaoEnsaio(completo: true, dataFim: DateTime.now()));
   }
 
+  Future<void> _descartarRascunho() async {
+    _finalizado = true;
+    _temporizadorRascunho?.cancel();
+    await RascunhoEnsaio.apagar(_chaveRascunho);
+  }
+
   Future<void> _encerrarIncompleto() async {
-    final liberacao = await solicitarLiberacaoSupervisor(
-      context: context,
-      titulo: 'Teste Incompleto',
-      mensagem: 'Nem todos os pontos de "${widget.ensaio.nome}" em "${widget.sala.nome}" foram preenchidos.\n\n'
-          'Informe o código do autenticador do Supervisor para encerrar mesmo assim:',
-      projetoId: widget.projetoId,
-      salaId: widget.sala.id,
-      ensaioTipo: widget.ensaio.tipo.name,
-      ferramentaTipo: widget.ensaio.ferramentasNecessarias.join(', '),
-      ferramentaTag: widget.ensaio.ferramentasNecessarias
-          .expand((tipo) => widget.ferramentasJaEscaneadas[tipo] ?? const <InstrumentoModel>[])
-          .map((instrumento) => instrumento.tag)
-          .join(', '),
-      justificativa: 'Encerramento incompleto do ensaio ${widget.ensaio.tipo.name} na sala ${widget.sala.nome}.',
-    );
+    final resumo = 'Nem todos os pontos de "${widget.ensaio.nome}" em "${widget.sala.nome}" foram preenchidos.';
+    final contexto = 'Encerramento incompleto do ensaio ${widget.ensaio.tipo.name} na sala ${widget.sala.nome}.';
+    final liberacao = widget.usuarioPrivilegiado
+        ? await solicitarJustificativaUsoPrivilegiado(
+            context: context,
+            titulo: 'Teste Incompleto',
+            mensagem: '$resumo\n\nComo Supervisor/Admin você pode encerrar sem código do autenticador, '
+                'mas a liberação fica registrada. Informe o motivo:',
+            usuarioUid: widget.usuarioUid,
+            usuarioNome: widget.nomeUsuario.isEmpty ? widget.tecnicoEmail : widget.nomeUsuario,
+            usuarioEmail: widget.tecnicoEmail,
+            justificativa: contexto,
+            rotuloMotivo: 'Motivo do encerramento',
+            dicaMotivo: 'Descreva por que o teste será encerrado incompleto',
+            rotuloConfirmar: 'Encerrar',
+          )
+        : await solicitarLiberacaoSupervisor(
+            context: context,
+            titulo: 'Teste Incompleto',
+            mensagem: '$resumo\n\nInforme o código do autenticador do Supervisor/Admin para encerrar mesmo assim:',
+            projetoId: widget.projetoId,
+            salaId: widget.sala.id,
+            ensaioTipo: widget.ensaio.tipo.name,
+            ferramentaTipo: widget.ensaio.ferramentasNecessarias.join(', '),
+            ferramentaTag: widget.ensaio.ferramentasNecessarias
+                .expand((tipo) => widget.ferramentasJaEscaneadas[tipo] ?? const <InstrumentoModel>[])
+                .map((instrumento) => instrumento.tag)
+                .join(', '),
+            justificativa: contexto,
+          );
     if (liberacao == null) return;
 
     setState(() => _salvando = true);
     await _persistirPontos();
+    await _descartarRascunho();
 
     if (!mounted) return;
     Navigator.of(context).pop(
@@ -797,6 +1084,19 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
 
   @override
   Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_alterado || _finalizado || _salvando,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        if (!await _confirmarSaida() || !context.mounted) return;
+        await _gravarRascunho();
+        if (context.mounted) Navigator.of(context).pop();
+      },
+      child: _conteudo(context),
+    );
+  }
+
+  Widget _conteudo(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: Text('${widget.sala.nome} — ${widget.ensaio.nome}'),
@@ -850,15 +1150,22 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
               );
             }),
             const SizedBox(height: 20),
-            DropdownButtonFormField<bool?>(
-              initialValue: _conforme,
+            DropdownButtonFormField<String?>(
+              initialValue: _informativo ? 'informativo' : _conforme == null ? null : (_conforme! ? 'conforme' : 'nao_conforme'),
               decoration: const InputDecoration(labelText: 'Conformidade'),
               items: const [
-                DropdownMenuItem<bool?>(value: null, child: Text('Selecione')),
-                DropdownMenuItem<bool?>(value: true, child: Text('Conforme')),
-                DropdownMenuItem<bool?>(value: false, child: Text('Não conforme')),
+                DropdownMenuItem<String?>(value: null, child: Text('Selecione')),
+                DropdownMenuItem<String?>(value: 'conforme', child: Text('Conforme')),
+                DropdownMenuItem<String?>(value: 'nao_conforme', child: Text('Não conforme')),
+                DropdownMenuItem<String?>(value: 'informativo', child: Text('Informativo')),
               ],
-              onChanged: (valor) => setState(() => _conforme = valor),
+              onChanged: (valor) {
+                setState(() {
+                  _informativo = valor == 'informativo';
+                  _conforme = valor == 'conforme' ? true : valor == 'nao_conforme' ? false : null;
+                });
+                _marcarAlterado();
+              },
             ),
             const SizedBox(height: 12),
             if (widget.ensaio.tipo == TipoEnsaio.velocidadeFluxo || (_ehPesagem && widget.ensaio.tipo == TipoEnsaio.avaliacaoFiltragem))
@@ -873,18 +1180,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(labelText: 'Concentração'),
               ),
-            if (_ehDuploEstado && _estadosContagem.length > 1) ...[
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                initialValue: _estadoContagem,
-                decoration: const InputDecoration(labelText: 'Estado da medição'),
-                items: [
-                  for (final estado in _estadosContagem)
-                    DropdownMenuItem(value: estado, child: Text(EstadosMedicao.rotulo(estado))),
-                ],
-                onChanged: _selecionarEstadoContagem,
-              ),
-            ] else if (_ehDuploEstado)
+            if (_ehDuploEstado && _estadosContagem.length == 1)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text('Estado da medição: ${EstadosMedicao.rotulo(_estadoContagem)}'),
@@ -930,65 +1226,20 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
                         ? 'Leituras (temperatura / umidade)'
                         : 'Resultados',
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            if (_ehPesagemComCamposProprios) ..._camposPesagemEspeciais() else
-            ...List.generate(_controllersPrincipais.length, (i) {
-              if (_temValorSecundario) {
-                return Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _controllersPrincipais[i],
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          onChanged: (_) => _origemLeituras[_chaveLeitura(_estadoContagem, false, i)] = 'manual',
-                          decoration: InputDecoration(
-                            labelText: _rotuloPrincipal(i),
-                            suffixIcon: _botaoCamera(i),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: _controllersSecundarios[i],
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          onChanged: (_) => _origemLeituras[_chaveLeitura(_estadoContagem, true, i)] = 'manual',
-                          decoration: InputDecoration(
-                            labelText: _rotuloSecundario,
-                            suffixIcon: _botaoCamera(i, secundario: true),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }
-              return Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: TextField(
-                  controller: _controllersPrincipais[i],
-                  keyboardType: _resultadoTextual
-                      ? TextInputType.text
-                      : TextInputType.numberWithOptions(decimal: true, signed: _permiteValorNegativo),
-                  onChanged: (_) => _origemLeituras[_chaveLeitura(_estadoContagem, false, i)] = 'manual',
-                  decoration: InputDecoration(
-                    suffixIcon: _usaLeituraPorCamera ? _botaoCamera(i) : null,
-                    labelText: switch (widget.ensaio.tipo) {
-                      TipoEnsaio.paralelismoFluxo => '${_rotuloDoIndice(i)} (°)',
-                      TipoEnsaio.luminosidade => '${_rotuloDoIndice(i)} (lux)',
-                      TipoEnsaio.nivelRuido => '${_rotuloDoIndice(i)} (dB)',
-                      _ => _rotuloDoIndice(i),
-                    },
-                    helperText: _permiteValorNegativo
-                        ? 'Use valor negativo se o fluxo estiver invertido'
-                        : _resultadoTextual
-                            ? 'Ex.: Conforme / Não conforme'
-                            : null,
-                  ),
+            if (_ehPesagemComCamposProprios)
+              ..._camposPesagemEspeciais()
+            else if (_ehDuploEstado && _estadosContagem.length > 1)
+              // Repouso e Operação na mesma tela, um bloco por estado.
+              for (final estado in _estadosContagem) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: Text(EstadosMedicao.rotulo(estado),
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
                 ),
-              );
-            }),
+                ..._camposDeLeitura(estado, prefixo: '${EstadosMedicao.rotulo(estado)} — '),
+              ]
+            else
+              ..._camposDeLeitura(_estadoContagem),
             if (_exigeFotoEvidencia) ...[
               const SizedBox(height: 20),
               OutlinedButton.icon(
@@ -1013,7 +1264,9 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
             OutlinedButton(
               onPressed: _salvando || _enviandoFoto ? null : _encerrarIncompleto,
               style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
-              child: const Text('Encerrar Incompleto (requer supervisor)'),
+              child: Text(widget.usuarioPrivilegiado
+                  ? 'Encerrar Incompleto (registra o motivo)'
+                  : 'Encerrar Incompleto (requer supervisor)'),
             ),
           ],
         ),

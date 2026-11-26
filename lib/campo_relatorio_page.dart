@@ -2,6 +2,7 @@
 // Fluxo de campo do técnico: executa os ensaios de um projeto já elaborado (sistema/salas/
 // handling units/ensaios pré-preenchidos), registrando os resultados ponto a ponto.
 import 'dart:convert';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'auth_service.dart';
 import 'database_helper.dart';
@@ -21,15 +22,19 @@ import 'sala_model.dart';
 import 'supervisor_override_dialog.dart';
 
 bool _ehMaquinaDeFumaca(String tipo) =>
-    tipo.trim().toLowerCase() == 'máquina de fumaça';
+    InstrumentoModel.mesmoTipo(tipo, 'Máquina de Fumaça');
 
 class CampoRelatorioPage extends StatefulWidget {
   final String emailLogado;
+  final PerfilUsuario perfilLogado;
+  final String nomeLogado;
   final Future<String?> Function(BuildContext context)? capturadorFoto;
 
   const CampoRelatorioPage({
     super.key,
     required this.emailLogado,
+    required this.perfilLogado,
+    this.nomeLogado = '',
     this.capturadorFoto,
   });
 
@@ -62,6 +67,81 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
 
   // Regra de negócio: técnico não inicia outro ensaio enquanto um estiver incompleto sem liberação.
   String? _ensaioPendenteChave;
+
+  // Quem acompanhou os testes pela empresa atendida ("Acompanhado por" do relatório), gravado no histórico.
+  final TextEditingController _acompanhanteController = TextEditingController();
+  String _acompanhanteSalvo = '';
+
+  @override
+  void dispose() {
+    _acompanhanteController.dispose();
+    super.dispose();
+  }
+
+  static String acompanhanteDoHistorico(dynamic historico) {
+    List lista;
+    if (historico is String) {
+      try {
+        lista = historico.isEmpty ? const [] : (jsonDecode(historico) as List);
+      } catch (_) {
+        lista = const [];
+      }
+    } else {
+      lista = historico is List ? historico : const [];
+    }
+    final entradas = lista.whereType<Map>().where((e) => e['campo'] == 'acompanhante').toList();
+    return entradas.isEmpty ? '' : (entradas.last['valorNovo']?.toString().trim() ?? '');
+  }
+
+  Future<void> _salvarAcompanhante() async {
+    final nome = _acompanhanteController.text.trim();
+    if (_projetoSelecionado == null || nome == _acompanhanteSalvo) return;
+    final anterior = _acompanhanteSalvo;
+    _acompanhanteSalvo = nome;
+    await _projetoService.adicionarHistorico(
+      _projetoSelecionado!['id'].toString(),
+      HistoryEntry(
+        usuario: widget.emailLogado,
+        dataHora: DateTime.now(),
+        campo: 'acompanhante',
+        valorAntigo: anterior,
+        valorNovo: nome,
+      ),
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(nome.isEmpty ? 'Acompanhante removido.' : 'Acompanhante salvo: $nome.')),
+    );
+  }
+
+  Widget _buildAcompanhante() => Card(
+        margin: const EdgeInsets.only(bottom: 16),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _acompanhanteController,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(
+                    labelText: 'Acompanhado por (empresa atendida)',
+                    helperText: 'Nome de quem acompanha os testes; sai em "Acompanhado por" no relatório.',
+                    prefixIcon: Icon(Icons.person_outline),
+                  ),
+                  onSubmitted: (_) => _salvarAcompanhante(),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                tooltip: 'Salvar acompanhante',
+                icon: const Icon(Icons.save_outlined),
+                onPressed: _salvarAcompanhante,
+              ),
+            ],
+          ),
+        ),
+      );
 
   @override
   void initState() {
@@ -199,6 +279,8 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
       );
       _progressoPorChave = progresso;
       _ensaioPendenteChave = null;
+      _acompanhanteSalvo = acompanhanteDoHistorico(projeto['history']);
+      _acompanhanteController.text = _acompanhanteSalvo;
     });
 
     if (mounted && !_ferramentasRelatorioCompletas) {
@@ -232,10 +314,15 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
   Future<void> _abrirEnsaio(SalaModel sala, TipoEnsaio tipo) async {
     final chave = '${sala.id}|${tipo.name}';
     if (_ensaioPendenteChave != null && _ensaioPendenteChave != chave) {
+      final nomePendente = EnsaioModel.catalogoPadrao()
+          .where((e) => e.tipo.name == _ensaioPendenteChave!.split('|').last)
+          .map((e) => e.nome)
+          .firstOrNull;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'Finalize (ou solicite liberação do supervisor para) o teste pendente antes de iniciar outro.',
+            'Há um teste em andamento${nomePendente == null ? '' : ': $nomePendente'}. '
+            'Conclua-o (ou solicite liberação do supervisor) antes de iniciar outro.',
           ),
           backgroundColor: Colors.amber,
         ),
@@ -298,6 +385,9 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
           projetoService: _projetoService,
           ferramentasJaEscaneadas: _ferramentasEscaneadas,
           capturadorFoto: widget.capturadorFoto,
+          usuarioPrivilegiado: _usuarioPrivilegiado,
+          usuarioUid: FirebaseAuth.instance.currentUser?.uid ?? '',
+          nomeUsuario: widget.nomeLogado,
         ),
       ),
     );
@@ -465,6 +555,7 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
         leading: _projetoSelecionado == null
             ? null
             : IconButton(
+                tooltip: 'Voltar',
                 icon: const Icon(Icons.arrow_back),
                 onPressed: _fecharProjeto,
               ),
@@ -597,6 +688,9 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
   bool get _ferramentasRelatorioCompletas => _ferramentasNecessariasRelatorio
       .every((tipo) => _ferramentasEscaneadas[tipo]?.isNotEmpty ?? false);
 
+  bool get _usuarioPrivilegiado =>
+      widget.perfilLogado == PerfilUsuario.admin || widget.perfilLogado == PerfilUsuario.supervisor;
+
   Future<void> _abrirEtapaFerramentas() async {
     final resultado = await Navigator.push<Map<String, List<InstrumentoModel>>>(
       context,
@@ -604,6 +698,8 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
         builder: (_) => _FerramentasRelatorioPage(
           projetoId: _projetoSelecionado!['id'].toString(),
           tecnicoEmail: widget.emailLogado,
+          usuarioPrivilegiado: _usuarioPrivilegiado,
+          nomeUsuario: widget.nomeLogado,
           dominio: _dominio,
           tiposNecessarios: _ferramentasNecessariasRelatorio,
           instrumentoService: _instrumentoService,
@@ -682,16 +778,29 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
     LiberacaoSupervisor? liberacao;
 
     if (faltantes > 0) {
-      liberacao = await solicitarLiberacaoSupervisor(
-        context: context,
-        titulo: 'Testes Pendentes',
-        mensagem:
-            'Foram realizados $realizados de $exigidos testes definidos na elaboração '
-            '(faltam $faltantes).\n\nInforme o código do autenticador do Supervisor para finalizar mesmo assim:',
-        projetoId: projetoId,
-        justificativa:
-            'Finalização do relatório com $faltantes teste(s) pendente(s).',
-      );
+      final contexto = 'Finalização do relatório com $faltantes teste(s) pendente(s).';
+      final resumo = 'Foram realizados $realizados de $exigidos testes definidos na elaboração (faltam $faltantes).';
+      liberacao = _usuarioPrivilegiado
+          ? await solicitarJustificativaUsoPrivilegiado(
+              context: context,
+              titulo: 'Testes Pendentes',
+              mensagem: '$resumo\n\nComo Supervisor/Admin você pode finalizar sem código do autenticador, '
+                  'mas a liberação fica registrada. Informe o motivo:',
+              usuarioUid: FirebaseAuth.instance.currentUser?.uid ?? '',
+              usuarioNome: widget.nomeLogado.isEmpty ? widget.emailLogado : widget.nomeLogado,
+              usuarioEmail: widget.emailLogado,
+              justificativa: contexto,
+              rotuloMotivo: 'Motivo da finalização',
+              dicaMotivo: 'Descreva por que o relatório segue com testes pendentes',
+              rotuloConfirmar: 'Finalizar',
+            )
+          : await solicitarLiberacaoSupervisor(
+              context: context,
+              titulo: 'Testes Pendentes',
+              mensagem: '$resumo\n\nInforme o código do autenticador do Supervisor/Admin para finalizar mesmo assim:',
+              projetoId: projetoId,
+              justificativa: contexto,
+            );
       if (liberacao == null) return;
     }
 
@@ -822,16 +931,24 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
                   final completo = _ensaioCompleto(sala, tipo);
                   final registrados =
                       _progressoPorChave['${sala.id}|${tipo.name}'] ?? 0;
+                  final pendente = !completo && _ensaioPendenteChave == '${sala.id}|${tipo.name}';
                   return ActionChip(
                     avatar: Icon(
                       completo
                           ? Icons.check_circle
-                          : Icons.radio_button_unchecked,
+                          : pendente
+                              ? Icons.pending_actions
+                              : Icons.radio_button_unchecked,
                       size: 18,
-                      color: completo ? Colors.green : Colors.grey,
+                      color: completo
+                          ? Colors.green
+                          : pendente
+                              ? Colors.orange
+                              : Colors.grey,
                     ),
+                    backgroundColor: pendente ? Colors.orange[50] : null,
                     label: Text(
-                      '${ensaio.nome} ($registrados/${_pontosExigidos(sala, tipo)})',
+                      '${ensaio.nome} ($registrados/${_pontosExigidos(sala, tipo)})${pendente ? ' — continuar' : ''}',
                     ),
                     onPressed: () => _abrirEnsaio(sala, tipo),
                   );
@@ -892,6 +1009,7 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
       padding: const EdgeInsets.all(16),
       children: [
         _buildResumoFerramentas(),
+        _buildAcompanhante(),
         _buildResumoProgresso(),
         for (final maquina in _handlingUnits) ...[
           cabecalho('Máquina: ${maquina.nome}'),
@@ -911,6 +1029,8 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
 class _FerramentasRelatorioPage extends StatefulWidget {
   final String projetoId;
   final String tecnicoEmail;
+  final bool usuarioPrivilegiado;
+  final String nomeUsuario;
   final String dominio;
   final List<String> tiposNecessarios;
   final InstrumentoService instrumentoService;
@@ -919,6 +1039,8 @@ class _FerramentasRelatorioPage extends StatefulWidget {
   const _FerramentasRelatorioPage({
     required this.projetoId,
     required this.tecnicoEmail,
+    required this.usuarioPrivilegiado,
+    required this.nomeUsuario,
     required this.dominio,
     required this.tiposNecessarios,
     required this.instrumentoService,
@@ -989,10 +1111,13 @@ class _FerramentasRelatorioPageState extends State<_FerramentasRelatorioPage> {
     String tagBruta,
   ) async {
     final tagFormatada = tagBruta.trim().toUpperCase();
+    // A TAG de teste (temporária) vale uma vez por tipo de ferramenta; as demais, uma vez por relatório.
+    bool jaVinculada() => (InstrumentoService.ehTagDeTeste(tagFormatada)
+            ? (_instrumentosPorTipo[tipo] ?? const <InstrumentoModel>[])
+            : _instrumentosPorTipo.values.expand((instrumentos) => instrumentos))
+        .any((item) => item.tag.trim().toUpperCase() == tagFormatada);
     if (_ehMaquinaDeFumaca(tipo)) {
-      if (_instrumentosPorTipo.values
-          .expand((instrumentos) => instrumentos)
-          .any((item) => item.tag.trim().toUpperCase() == tagFormatada)) {
+      if (jaVinculada()) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -1036,7 +1161,7 @@ class _FerramentasRelatorioPageState extends State<_FerramentasRelatorioPage> {
       );
       return;
     }
-    if (instrumento.tipo.trim().toLowerCase() != tipo.trim().toLowerCase()) {
+    if (!InstrumentoModel.mesmoTipo(instrumento.tipo, tipo)) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -1047,9 +1172,7 @@ class _FerramentasRelatorioPageState extends State<_FerramentasRelatorioPage> {
       );
       return;
     }
-    if (_instrumentosPorTipo.values
-        .expand((instrumentos) => instrumentos)
-        .any((item) => item.tag.trim().toUpperCase() == tagFormatada)) {
+    if (jaVinculada()) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -1062,18 +1185,34 @@ class _FerramentasRelatorioPageState extends State<_FerramentasRelatorioPage> {
     }
 
     if (!InstrumentoModel.validadeEhValida(instrumento.validade)) {
-      final liberacao = await solicitarLiberacaoSupervisor(
-        context: context,
-        titulo: 'Validade Expirada',
-        mensagem:
-            'A ferramenta ${instrumento.tag} está com a calibração vencida (${instrumento.validade}).\n\n'
-            'Informe o código do autenticador do Supervisor para autorizar o uso especial:',
-        projetoId: widget.projetoId,
-        ferramentaTipo: tipo,
-        ferramentaTag: instrumento.tag,
-        justificativa:
-            'Uso da ferramenta ${instrumento.tag} com calibração vencida (${instrumento.validade}).',
-      );
+      const titulo = 'Validade Expirada';
+      final mensagemBase =
+          'A ferramenta ${instrumento.tag} está com a calibração vencida (${instrumento.validade}).';
+      final contexto =
+          'Uso da ferramenta ${instrumento.tag} com calibração vencida (${instrumento.validade}).';
+      final liberacao = widget.usuarioPrivilegiado
+          ? await solicitarJustificativaUsoPrivilegiado(
+              context: context,
+              titulo: titulo,
+              mensagem:
+                  '$mensagemBase\n\nComo Supervisor/Admin você pode usá-la sem código do autenticador, '
+                  'mas o uso fica registrado. Informe o motivo:',
+              usuarioUid: FirebaseAuth.instance.currentUser?.uid ?? '',
+              usuarioNome: widget.nomeUsuario.isEmpty ? widget.tecnicoEmail : widget.nomeUsuario,
+              usuarioEmail: widget.tecnicoEmail,
+              justificativa: contexto,
+            )
+          : await solicitarLiberacaoSupervisor(
+              context: context,
+              titulo: titulo,
+              mensagem:
+                  '$mensagemBase\n\n'
+                  'Informe o código do autenticador do Supervisor/Admin para autorizar o uso especial:',
+              projetoId: widget.projetoId,
+              ferramentaTipo: tipo,
+              ferramentaTag: instrumento.tag,
+              justificativa: contexto,
+            );
       if (liberacao == null || !mounted) return;
       await ProjetoService().adicionarHistorico(
         widget.projetoId,

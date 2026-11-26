@@ -19,6 +19,7 @@ import 'history_entry_model.dart';
 import 'preview_relatorio_widget.dart';
 import 'projeto_model.dart';
 import 'projeto_service.dart';
+import 'resumos_testes.dart';
 import 'sala_model.dart';
 import 'sistema_model.dart';
 import 'sistema_service.dart';
@@ -47,7 +48,8 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
   final ProjetoService _projetoService = ProjetoService();
   final TesteCatalogoService _testeCatalogoService = TesteCatalogoService();
 
-  static const List<String> _tiposDeProjeto = EnsaioModel.tiposDeProjeto;
+  // "Cabine" escolhida na elaboração, aguardando o subtipo (Segurança Biológica, Pesagem ou Amostragem).
+  bool _cabineSemSubtipo = false;
 
   bool _carregando = true;
   bool _salvando = false;
@@ -111,11 +113,10 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
       if (!mounted) return;
       setState(() {
         _catalogoTestes = catalogo;
-        for (final entrada in catalogo.entries) {
-          _resumoControllers
-              .putIfAbsent(entrada.key, () => TextEditingController()..addListener(() => setState(() {})))
-              .text = entrada.value.resumo;
+        for (final tipo in TipoEnsaio.values) {
+          _resumoControllers.putIfAbsent(tipo.name, () => TextEditingController()..addListener(() => setState(() {})));
         }
+        _preencherResumos();
         _empresas = mapasEmpresas
             .map((m) => EmpresaModel(
                   cnpj: m['cnpj']?.toString() ?? '',
@@ -147,6 +148,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
           padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom, top: 24, left: 24, right: 24),
           child: Form(
             key: _formKeyEmpresaRapida,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -253,6 +255,34 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
         );
       },
     );
+  }
+
+  Future<void> _excluirSistemaSelecionado() async {
+    final sistema = _sistemaSelecionado;
+    if (sistema == null) return;
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Excluir identificação'),
+        content: Text('Excluir "${sistema.nome}"? Só é possível quando nenhum relatório a usa.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
+          ElevatedButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Excluir')),
+        ],
+      ),
+    );
+    if (confirmar != true || !mounted) return;
+    final bloqueio = await _sistemaService.excluirSistema(sistema);
+    if (!mounted) return;
+    if (bloqueio != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(bloqueio), backgroundColor: Colors.amber));
+      return;
+    }
+    setState(() {
+      _sistemas = _sistemas.where((s) => s.id != sistema.id).toList();
+      _sistemaSelecionado = null;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Identificação "${sistema.nome}" excluída.')));
   }
 
   void _abrirModalNovaSala() {
@@ -374,6 +404,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                                 ),
                               ),
                               IconButton(
+                                tooltip: 'Remover máquina adicional',
                                 icon: const Icon(Icons.remove_circle_outline, color: Colors.red),
                                 onPressed: () => setModalState(() => idsAdicionais.removeAt(i)),
                               ),
@@ -543,6 +574,13 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
   bool get _ehHvac => _tipoProjetoSelecionado == EnsaioModel.tipoHvac;
   bool get _ehFluxoLaminar => _tipoProjetoSelecionado == EnsaioModel.tipoFluxoLaminar;
 
+  /// Tipos cujo modelo do cliente tem tabelas por filtro: os filtros (tipo, dimensões e quantidade)
+  /// são cadastrados no equipamento e avaliação, velocidade e integridade são feitas por filtro.
+  bool get _temFiltrosNoEquipamento =>
+      _ehFluxoLaminar ||
+      _tipoProjetoSelecionado == EnsaioModel.tipoCabineSegurancaBiologica ||
+      EnsaioModel.usaRegrasDaPesagem(_tipoProjetoSelecionado);
+
   // Velocidade com critério de média e DPR editável (a Capela usa os critérios das aberturas).
   bool get _temCriterioVelocidade => !_ehHvac && !_ehCapela;
 
@@ -573,12 +611,12 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
         nome: '',
         area: 0,
         volume: 0,
-        grau: GrauSala.d,
-      );
+        grau: GrauSala.d);
 
   void _alterarTipoProjeto(String? tipo) {
     final eraHvac = _ehHvac;
     _tipoProjetoSelecionado = tipo;
+    _preencherResumos();
     final aplicaveis = EnsaioModel.catalogoDoTipo(tipo).map((e) => e.tipo).toSet();
     _ensaiosSelecionados.retainWhere(aplicaveis.contains);
     if (_ehHvac) {
@@ -590,8 +628,10 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
           ..clear()
           ..add(_novoEquipamento());
       }
-      // Só o Fluxo Laminar cadastra filtros no equipamento; os demais informam o filtro por ensaio.
-      if (!_ehFluxoLaminar && _salas.first.filtros.isNotEmpty) _salas[0] = _salas.first.copyWith(filtros: const []);
+      // Só os tipos com filtros no equipamento os cadastram; os demais informam o filtro por ensaio.
+      if (!_temFiltrosNoEquipamento && _salas.first.filtros.isNotEmpty) {
+        _salas[0] = _salas.first.copyWith(filtros: const []);
+      }
     }
   }
 
@@ -630,8 +670,8 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
         TipoEnsaio.paralelismoFluxo ||
         TipoEnsaio.contagemParticulas =>
           true,
-        // No HVAC e no Fluxo Laminar os demais ensaios têm um ponto por filtro cadastrado.
-        _ => !_ehHvac && !_ehFluxoLaminar,
+        // No HVAC e nos tipos com filtros no equipamento os demais ensaios têm um ponto por filtro.
+        _ => !_ehHvac && !_temFiltrosNoEquipamento,
       };
 
   String _nomeEnsaio(TipoEnsaio tipo) => EnsaioModel.catalogoPadrao().firstWhere((e) => e.tipo == tipo).nome;
@@ -644,6 +684,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
     double largura = 160,
     bool numerico = false,
     String? dica,
+    String? sufixo,
   }) =>
       SizedBox(
         width: largura,
@@ -651,7 +692,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
           key: ValueKey(chave),
           initialValue: valorInicial ?? '',
           keyboardType: numerico ? const TextInputType.numberWithOptions(decimal: true) : null,
-          decoration: InputDecoration(labelText: rotulo, hintText: dica, isDense: true),
+          decoration: InputDecoration(labelText: rotulo, hintText: dica, suffixText: sufixo, isDense: true),
           onChanged: onChanged,
         ),
       );
@@ -689,6 +730,11 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
   }
 
   bool get _ehCapela => _tipoProjetoSelecionado == EnsaioModel.tipoCapelaExaustao;
+  bool get _ruidoSemEstado => EnsaioModel.ruidoSemEstado(_tipoProjetoSelecionado);
+
+  /// Estado escolhido na elaboração; o ruído da Capela e da Amostragem não tem estado.
+  bool _escolheEstado(TipoEnsaio tipo) =>
+      EstadosMedicao.aplicavel(tipo) && !(_ehCapela || (_ruidoSemEstado && tipo == TipoEnsaio.nivelRuido));
 
   /// Aberturas do visor sugeridas pelo modelo da Capela (30% e 15%).
   static const List<Map<String, String>> _aberturasPadrao = [
@@ -769,20 +815,137 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
         novaLinha: const {'abertura': '', 'area': '', 'minimo': '', 'maximo': ''},
       );
 
-  Widget _editorParesDePressao(SalaModel sala) => _editorDeLista(
-        sala: sala,
-        tipo: TipoEnsaio.pressao,
-        chave: 'pares',
-        titulo: 'Pares de salas: ${sala.nome} é a sala de maior pressão '
-            '(a visualização do fluxo usa os mesmos pares)',
-        rotuloAdicionar: 'Adicionar par',
-        colunas: const [
-          ('menor', 'Sala de menor pressão (ou Externo)', 240),
-          ('minimo', 'Mínimo (Pa)', 100),
-          ('maximo', 'Máximo (Pa)', 100),
+  static const String _ambienteExterno = 'Externo';
+
+  /// Fluxo de ar entre salas do HVAC (Diferencial de Pressão e Visualização do Fluxo): cada par fica
+  /// guardado na sala de origem (`pares` com `menor` = sala que recebe, `minimo`/`maximo` em Pa).
+  Widget _editorFluxoEntreSalas() {
+    final linhas = [
+      for (final sala in _salas)
+        for (final (i, par) in NormaCalculoService.paresDePressao(sala).indexed) (sala, i, par),
+    ];
+    void salvarPares(SalaModel sala, List<Map<String, dynamic>> pares) =>
+        _atualizarConfiguracaoEnsaio(sala, TipoEnsaio.pressao, 'pares', pares);
+    List<Map<String, dynamic>> paresDe(SalaModel sala) =>
+        NormaCalculoService.paresDePressao(_salas.firstWhere((s) => s.id == sala.id));
+
+    void alterarCampo(SalaModel sala, int i, String campo, String valor) {
+      final pares = paresDe(
+        sala);
+      pares[i] = {...pares[i], campo: valor};
+      salvarPares(sala, pares);
+    }
+
+    void moverOrigem(SalaModel origem, int i, String? novaOrigemId) {
+      if (novaOrigemId == null || novaOrigemId == origem.id) return;
+      final destino = _salas.firstWhere((s) => s.id == novaOrigemId);
+      final pares = paresDe(origem);
+      final par = pares.removeAt(i);
+      salvarPares(origem, pares);
+      salvarPares(destino, [
+        ...paresDe(destino),
+        // A sala que recebe não pode ser a própria origem.
+        if (par['menor'] == destino.nome) {...par, 'menor': ''} else par,
+      ]);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Fluxo de ar entre salas', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          const Text(
+            'Escolha a sala de onde o fluxo sai, a sala que o recebe e o critério do diferencial de pressão '
+            '(a visualização do fluxo usa os mesmos pares).',
+            style: TextStyle(fontSize: 12, color: Colors.grey),
+          ),
+          for (final (sala, i, par) in linhas)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 200,
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey('fluxo-origem-${sala.id}-$i-${linhas.length}'),
+                      initialValue: sala.id,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Sala de origem do fluxo', isDense: true),
+                      items: [
+                        for (final s in _salas)
+                          DropdownMenuItem(
+                            value: s.id,
+                            child: Text(s.nome, overflow: TextOverflow.ellipsis),
+                          ),
+                      ],
+                      onChanged: (id) => moverOrigem(sala, i, id),
+                    ),
+                  ),
+                  const Icon(Icons.arrow_forward, size: 18),
+                  Builder(
+                    builder: (_) {
+                      final atual = par['menor']?.toString().trim() ?? '';
+                      final opcoes = <String>{
+                        for (final s in _salas)
+                          if (s.id != sala.id && s.nome.trim().isNotEmpty) s.nome,
+                        _ambienteExterno,
+                        // Valor antigo (texto livre ou sala renomeada) continua visível até ser trocado.
+                        if (atual.isNotEmpty) atual,
+                      };
+                      return SizedBox(
+                        width: 200,
+                        child: DropdownButtonFormField<String>(
+                          key: ValueKey('fluxo-destino-${sala.id}-$i-${linhas.length}'),
+                          initialValue: atual.isEmpty ? null : atual,
+                          isExpanded: true,
+                          hint: const Text('Selecione'),
+                          decoration: const InputDecoration(labelText: 'Sala que recebe o fluxo', isDense: true),
+                          items: [
+                            for (final nome in opcoes)
+                              DropdownMenuItem(
+                                value: nome,
+                                child: Text(nome, overflow: TextOverflow.ellipsis),
+                              ),
+                          ],
+                          onChanged: (nome) => alterarCampo(sala, i, 'menor', nome ?? ''),
+                        ),
+                      );
+                    },
+                  ),
+                  for (final (campo, rotulo) in const [('minimo', 'Mínimo (Pa)'),
+          ('maximo', 'Máximo (Pa)')])
+                    _campoTexto(
+                      chave: 'fluxo-${sala.id}-$i-$campo-${linhas.length}',
+                      rotulo: rotulo,
+                      valorInicial: par[campo]?.toString(),
+                      numerico: true,
+                      largura: 100,
+                      onChanged: (valor) => alterarCampo(sala, i, campo, valor),
+                    ),
+                  IconButton(
+                    tooltip: 'Remover',
+                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                    onPressed: () => salvarPares(sala, paresDe(sala)..removeAt(i)),
+                  ),
         ],
-        novaLinha: const {'menor': '', 'minimo': '', 'maximo': ''},
-      );
+              ),
+            ),
+          TextButton.icon(
+            onPressed: () => salvarPares(_salas.first, [
+              ...paresDe(_salas.first),
+              {'menor': '', 'minimo': '', 'maximo': ''},
+            ]),
+            icon: const Icon(Icons.add),
+            label: const Text('Adicionar fluxo'),
+          ),
+        ],
+      ),
+    );
+  }
 
   /// Classificação (Grau IN 35 ou ISO) e limites de 0,5/5 µm para cada estado escolhido.
   List<Widget> _camposContagem(SalaModel sala, Map<String, dynamic> configuracao) {
@@ -845,13 +1008,16 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
       if (_exigePontos(tipo))
         _campoTexto(
           chave: '${sala.id}-${tipo.name}-pontos',
-          rotulo: tipo == TipoEnsaio.velocidadeFluxo && (_ehHvac || _ehFluxoLaminar) ? 'Pontos/filtro' : 'Pontos',
+          rotulo: tipo == TipoEnsaio.velocidadeFluxo && (_ehHvac || _temFiltrosNoEquipamento) ? 'Pontos/filtro'
+              : tipo == TipoEnsaio.velocidadeFluxo && _ehCapela
+              ? 'Pontos por abertura' : 'Pontos',
           valorInicial: configuracao['pontos']?.toString(),
           numerico: true,
-          largura: 90,
+          largura: tipo == TipoEnsaio.velocidadeFluxo && _ehCapela ? 150 : 90,
           onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'pontos', valor),
         ),
-      if (!_ehHvac && !_ehFluxoLaminar && _ensaiosComFiltro.contains(tipo)) ...[
+      // A Capela não tem filtros por ensaio: o critério e as dimensões vêm das aberturas do visor.
+      if (!_ehHvac && !_temFiltrosNoEquipamento && !_ehCapela && _ensaiosComFiltro.contains(tipo)) ...[
         _campoTexto(
           chave: '${sala.id}-${tipo.name}-nomeFiltro',
           rotulo: 'Filtro',
@@ -869,14 +1035,8 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
           onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'dimensoesFiltro', valor),
         ),
       ],
-      if (tipo == TipoEnsaio.velocidadeFluxo) ...[
-        _campoTexto(
-          chave: '${sala.id}-mediaEsperada',
-          rotulo: 'Média esperada (m/s)',
-          valorInicial: configuracao['mediaEsperada']?.toString(),
-          numerico: true,
-          onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'mediaEsperada', valor),
-        ),
+      // A média esperada saiu da elaboração: o critério da velocidade já é mín./máx. + DPR.
+      if (tipo == TipoEnsaio.velocidadeFluxo && !_ehCapela) ...[
         _campoTexto(
           chave: '${sala.id}-localizacoes',
           rotulo: 'Localização dos pontos (separe por vírgula)',
@@ -901,24 +1061,27 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
             largura: 190,
             onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, campo, valor.trim()),
           ),
-      if (EstadosMedicao.aplicavel(tipo))
+      if (_escolheEstado(tipo))
         SizedBox(
-          width: 200,
+          width: 220,
           child: DropdownButtonFormField<String>(
             key: ValueKey('${sala.id}-${tipo.name}-estado'),
             initialValue: configuracao['estado']?.toString(),
+            isExpanded: true,
             hint: const Text('Selecione'),
             decoration: const InputDecoration(labelText: 'Estado', isDense: true),
             items: EstadosMedicao.opcoes.entries
-                .map((opcao) => DropdownMenuItem(value: opcao.key, child: Text(opcao.value)))
+                .map((opcao) => DropdownMenuItem(value: opcao.key, child: Text(opcao.value, overflow: TextOverflow.ellipsis)))
                 .toList(),
             onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'estado', valor),
           ),
         ),
-      if (tipo != TipoEnsaio.contagemParticulas && !(tipo == TipoEnsaio.velocidadeFluxo && _temCriterioVelocidade))
+      if (tipo != TipoEnsaio.contagemParticulas && !(tipo == TipoEnsaio.velocidadeFluxo && (_temCriterioVelocidade || _ehCapela)))
         _campoTexto(
           chave: '${sala.id}-${tipo.name}-criterio',
           rotulo: 'Critério',
+          dica: 'Ex.: ≤ 500 ou Informativo',
+          sufixo: unidadeDoCriterio(tipo),
           valorInicial: configuracao['criterio']?.toString(),
           largura: 220,
           onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'criterio', valor),
@@ -949,16 +1112,15 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
           Wrap(spacing: 8, runSpacing: 8, children: campos),
           if (tipo == TipoEnsaio.contagemParticulas) ..._camposContagem(sala, configuracao),
           if (tipo == TipoEnsaio.velocidadeFluxo && _ehCapela) _editorAberturas(sala),
-          if (tipo == TipoEnsaio.pressao && _ehHvac) _editorParesDePressao(sala),
         ],
       ),
     );
   }
 
-  /// Fluxo Laminar: tipo de fluxo e filtros do equipamento (um ponto de avaliação e de integridade
-  /// por unidade; a velocidade repete os pontos/filtro em cada unidade).
-  Widget _secaoEquipamentoFluxoLaminar() {
-    if (!_ehFluxoLaminar || _salas.isEmpty) return const SizedBox.shrink();
+  /// Filtros do equipamento (um ponto de avaliação e de integridade por unidade; a velocidade
+  /// repete os pontos/filtro em cada unidade) e, no Fluxo Laminar, o tipo de fluxo.
+  Widget _secaoEquipamento() {
+    if (!_temFiltrosNoEquipamento || _salas.isEmpty) return const SizedBox.shrink();
     final sala = _salas.first;
     final filtros = sala.filtros;
     void salvar(List<FiltroModel> novos) => _substituirSala(sala.copyWith(filtros: novos));
@@ -977,7 +1139,8 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
       children: [
         const Text('Equipamento', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
-        SizedBox(
+        if (_ehFluxoLaminar) ...[
+          SizedBox(
           width: 260,
           child: DropdownButtonFormField<String>(
             key: ValueKey('${sala.id}-tipoFluxo'),
@@ -990,6 +1153,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
           ),
         ),
         const SizedBox(height: 12),
+        ],
         const Text('Filtros do equipamento', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
         for (var i = 0; i < filtros.length; i++)
           Padding(
@@ -1054,7 +1218,8 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
   }
 
   Widget _configuracaoEnsaiosDasSalas() {
-    if (_salas.isEmpty || _ensaiosSelecionados.isEmpty) return const SizedBox.shrink();
+    // Fora do HVAC a configuração aparece dentro de cada ensaio marcado (ver _buildFormulario).
+    if (!_ehHvac || _salas.isEmpty || _ensaiosSelecionados.isEmpty) return const SizedBox.shrink();
     // Mesma ordem do catálogo (e do relatório), não a ordem em que foram marcados.
     final ensaios = EnsaioModel.catalogoPadrao().map((e) => e.tipo).where(_ensaiosSelecionados.contains).toList();
     return Column(
@@ -1064,6 +1229,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
         Text(_ehHvac ? 'Configuração por sala' : 'Configuração dos ensaios',
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
+        if (_ensaiosSelecionados.contains(TipoEnsaio.pressao)) ...[_editorFluxoEntreSalas(), const Divider(height: 16)],
         ..._salas.expand((sala) => [
               if (_ehHvac) ...[
                 Text(sala.nome, style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -1078,7 +1244,9 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
 
   String? _validarEstruturaAntesDeSalvar() {
     if (_empresaSelecionada == null) return 'Selecione a empresa cliente.';
-    if (_tipoProjetoSelecionado == null) return 'Selecione o tipo de projeto.';
+    if (_tipoProjetoSelecionado == null) {
+      return _cabineSemSubtipo ? 'Selecione o tipo de cabine.' : 'Selecione o tipo de projeto.';
+    }
     if (_sistemaSelecionado == null) return 'Selecione ou crie a identificação do equipamento.';
     if (_areaController.text.trim().isEmpty) return 'Informe a área.';
     if ((int.tryParse(_validadeController.text.trim()) ?? 0) < 1) return 'Informe a validade dos testes em meses.';
@@ -1087,7 +1255,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
     if (_ensaiosSelecionados.isEmpty) return 'Selecione pelo menos um ensaio.';
 
     const ensaiosPorFiltro = {TipoEnsaio.avaliacaoFiltragem, TipoEnsaio.velocidadeFluxo, TipoEnsaio.integridadeFiltros};
-    if (_ehFluxoLaminar && _ensaiosSelecionados.any(ensaiosPorFiltro.contains)) {
+    if (_temFiltrosNoEquipamento && _ensaiosSelecionados.any(ensaiosPorFiltro.contains)) {
       final filtros = _salas.first.filtros;
       if (filtros.isEmpty) {
         return 'Cadastre os filtros do equipamento (avaliação, velocidade e integridade são feitas por filtro).';
@@ -1112,7 +1280,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
         if (tipo == TipoEnsaio.velocidadeFluxo && localizacoes > 0 && localizacoes != pontos) {
           return '$nome$naSala tem $pontos ponto(s), mas $localizacoes localização(ões) informada(s). Ajuste para bater.';
         }
-        if (EstadosMedicao.aplicavel(tipo) && (configuracao['estado']?.toString() ?? '').isEmpty) {
+        if (_escolheEstado(tipo) && (configuracao['estado']?.toString() ?? '').isEmpty) {
           return 'Escolha o estado (repouso, operação ou os dois) de $nome$naSala.';
         }
         if (tipo == TipoEnsaio.velocidadeFluxo && _temCriterioVelocidade) {
@@ -1141,10 +1309,19 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
           }
         }
         if (tipo == TipoEnsaio.pressao && _ehHvac) {
+          final destinosValidos = {
+            for (final outra in _salas)
+              if (outra.id != sala.id) outra.nome.trim(),
+            _ambienteExterno,
+          };
           for (final par in NormaCalculoService.paresDePressao(sala)) {
             final semCriterio = '${par['minimo'] ?? ''}${par['maximo'] ?? ''}'.trim().isEmpty;
-            if ((par['menor']?.toString().trim() ?? '').isEmpty || semCriterio) {
-              return 'Informe a sala de menor pressão e o mínimo ou o máximo de cada par$naSala.';
+            final destino = par['menor']?.toString().trim() ?? '';
+            if (destino.isEmpty || semCriterio) {
+              return 'Informe a sala que recebe o fluxo e o mínimo ou o máximo de cada fluxo$naSala.';
+            }
+            if (!destinosValidos.contains(destino)) {
+              return 'A sala "$destino" do fluxo que sai de ${sala.nome} não existe mais; escolha outra.';
             }
           }
         }
@@ -1163,7 +1340,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
     if (!_ehHvac) return null;
     final usaPares = _ensaiosSelecionados.contains(TipoEnsaio.pressao) || _ensaiosSelecionados.contains(TipoEnsaio.visualizacaoFluxo);
     if (usaPares && _salas.every((sala) => NormaCalculoService.paresDePressao(sala).isEmpty)) {
-      return 'Cadastre os pares de salas (maior → menor pressão) no Diferencial de Pressão; '
+      return 'Cadastre o fluxo de ar entre salas (origem → sala que recebe) no Diferencial de Pressão; '
           'a visualização do fluxo usa os mesmos pares.';
     }
     if (_ensaiosSelecionados.contains(TipoEnsaio.visualizacaoFluxo) && !_ensaiosSelecionados.contains(TipoEnsaio.pressao)) {
@@ -1183,7 +1360,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
   }
 
   /// Equipamento com a identificação escolhida; no Fluxo Laminar grava também o tipo de fluxo
-  /// (mesmo que o elaborador não tenha mudado o padrão "vertical").
+  /// (mesmo que o elaborador não tenha mudado o padrão "vertical"); na Capela e na Amostragem o ruído é sem estado.
   SalaModel _equipamentoParaSalvar() {
     final equipamento = _salas.first;
     return equipamento.copyWith(
@@ -1192,6 +1369,14 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
           ? {
               ...equipamento.configEnsaios,
               'equipamento': {...?equipamento.configEnsaios['equipamento'], 'tipoFluxo': _tipoFluxoDe(equipamento)},
+            }
+          : _ruidoSemEstado && _ensaiosSelecionados.contains(TipoEnsaio.nivelRuido)
+          ? {
+              ...equipamento.configEnsaios,
+              TipoEnsaio.nivelRuido.name: {
+                ...?equipamento.configEnsaios[TipoEnsaio.nivelRuido.name],
+                'estado': EstadosMedicao.unico,
+              },
             }
           : null,
     );
@@ -1274,14 +1459,25 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
     }
   }
 
+  /// Resumo de cada teste conforme o tipo de projeto (salvo > padrão da cliente > antigo sem tipo).
+  void _preencherResumos() {
+    for (final tipo in TipoEnsaio.values) {
+      _resumoControllers[tipo.name]?.text = ResumosTestes.resumo(_catalogoTestes, _tipoProjetoSelecionado, tipo);
+    }
+  }
+
   Future<void> _salvarResumosAlterados() async {
+    final tipoProjeto = _tipoProjetoSelecionado;
+    if (tipoProjeto == null) return;
     for (final tipo in _ensaiosSelecionados) {
-      final registro = _catalogoTestes[tipo.name];
+      final chave = ResumosTestes.chave(tipoProjeto, tipo);
       final texto = _resumoControllers[tipo.name]?.text.trim() ?? '';
-      if (registro == null || registro.resumo == texto) continue;
-      final atualizado = registro.copyWith(resumo: texto);
+      final registro = _catalogoTestes[chave];
+      if (registro?.resumo == texto || (registro == null && texto.isEmpty)) continue;
+      final atualizado = (registro ?? TesteCatalogoModel(tipoEnsaio: chave, dominioEmpresa: _dominio))
+          .copyWith(resumo: texto);
       await _testeCatalogoService.salvar(atualizado);
-      _catalogoTestes[tipo.name] = atualizado;
+      _catalogoTestes[chave] = atualizado;
     }
   }
 
@@ -1329,9 +1525,62 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
     });
   }
 
+  /// Há algo preenchido que seria perdido ao sair sem salvar a elaboração.
+  bool get _temConteudoNaoSalvo =>
+      !_carregando &&
+      (_empresaSelecionada != null || _tipoProjetoSelecionado != null || _ensaiosSelecionados.isNotEmpty);
+
+  Future<bool> _confirmarSaida() async {
+    final sair = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sair sem salvar?'),
+        content: const Text('A elaboração ainda não foi salva. Se sair agora, o que foi preenchido será perdido.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Continuar editando')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Sair sem salvar')),
+        ],
+      ),
+    );
+    return sair == true;
+  }
+
   @override
   Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_temConteudoNaoSalvo || _salvando,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        if (await _confirmarSaida() && context.mounted) Navigator.of(context).pop();
+      },
+      child: _estruturaDaTela(),
+    );
+  }
+
+  // Largura mínima para mostrar a pré-visualização ao lado do formulário (tablet deitado, desktop).
+  static const double _larguraMinimaPreviewLateral = 900;
+
+  void _abrirPreviewEmTelaCheia() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(
+            title: const Text('Pré-visualização do relatório'),
+            backgroundColor: Colors.blue,
+            foregroundColor: Colors.white,
+          ),
+          backgroundColor: Colors.grey[200],
+          body: SingleChildScrollView(padding: const EdgeInsets.all(16), child: _buildPreviewLateral()),
+        ),
+      ),
+    );
+  }
+
+  Widget _estruturaDaTela() {
     final formulario = _buildFormulario();
+    return LayoutBuilder(
+      builder: (context, restricoes) {
+        final lateral = _plataformaComPreviewLateral || restricoes.maxWidth >= _larguraMinimaPreviewLateral;
     return Scaffold(
       backgroundColor: Colors.grey[50],
       appBar: AppBar(
@@ -1339,10 +1588,19 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
         backgroundColor: Colors.blue,
         foregroundColor: Colors.white,
         elevation: 0,
-      ),
+            actions: [
+              // Celular/tablet em pé: a pré-visualização abre em outra tela.
+              if (!lateral && !_carregando)
+                TextButton.icon(
+                  onPressed: _abrirPreviewEmTelaCheia,
+                  icon: const Icon(Icons.preview_outlined, color: Colors.white),
+                  label: const Text('Pré-visualizar', style: TextStyle(color: Colors.white)),
+                ),
+            ],
+          ),
       body: _carregando
           ? const Center(child: CircularProgressIndicator())
-          : _plataformaComPreviewLateral
+          : lateral
               ? Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -1369,6 +1627,8 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                   ],
                 )
               : formulario,
+        );
+      },
     );
   }
 
@@ -1404,25 +1664,63 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                   const SizedBox(height: 20),
                   const Text('Tipo de Projeto', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                   DropdownButtonFormField<String>(
-                    initialValue: _tipoProjetoSelecionado,
+                    initialValue: _cabineSemSubtipo ? EnsaioModel.tipoCabine : EnsaioModel.grupoDoTipo(_tipoProjetoSelecionado),
                     decoration: const InputDecoration(prefixIcon: Icon(Icons.category_outlined), hintText: 'Selecione o escopo do relatório'),
-                    items: _tiposDeProjeto.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
-                    onChanged: (t) => setState(() => _alterarTipoProjeto(t)),
+                    items: EnsaioModel.tiposDaElaboracao.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
+                    onChanged: (t) => setState(() {
+                      if (t == EnsaioModel.tipoCabine) {
+                        // Mantém o subtipo já escolhido; senão espera a escolha do tipo de cabine.
+                        if (EnsaioModel.grupoDoTipo(_tipoProjetoSelecionado) == EnsaioModel.tipoCabine) return;
+                        _cabineSemSubtipo = true;
+                        _alterarTipoProjeto(null);
+                        return;
+                      }
+                      _cabineSemSubtipo = false;
+                      _alterarTipoProjeto(t);
+                    }),
                   ),
+                  if (_cabineSemSubtipo || EnsaioModel.grupoDoTipo(_tipoProjetoSelecionado) == EnsaioModel.tipoCabine) ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: const ValueKey('subtipo-cabine'),
+                      initialValue: EnsaioModel.subtiposCabine.containsKey(_tipoProjetoSelecionado) ? _tipoProjetoSelecionado : null,
+                      decoration: const InputDecoration(labelText: 'Tipo de cabine', prefixIcon: Icon(Icons.inventory_2_outlined)),
+                      hint: const Text('Selecione o tipo de cabine'),
+                      items: [
+                        for (final entrada in EnsaioModel.subtiposCabine.entries)
+                          DropdownMenuItem(value: entrada.key, child: Text(entrada.value)),
+                      ],
+                      onChanged: (subtipo) => setState(() {
+                        _cabineSemSubtipo = false;
+                        _alterarTipoProjeto(subtipo);
+                      }),
+                    ),
+                  ],
                   const SizedBox(height: 20),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Text('Equipamento / Sistema', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                      TextButton.icon(
+              Wrap(
+                children: [
+                  if (_sistemaSelecionado != null && _sistemaSelecionado!.id.isNotEmpty)
+                    TextButton.icon(
+                      onPressed: _excluirSistemaSelecionado,
+                      icon: const Icon(Icons.delete_outline, size: 16, color: Colors.red),
+                      label: const Text('Excluir', style: TextStyle(color: Colors.red)),
+                    ),
+                  TextButton.icon(
                         onPressed: _abrirModalNovoSistema,
                         icon: const Icon(Icons.add, size: 16),
                         label: const Text('Nova identificação'),
                       ),
                     ],
                   ),
-                  DropdownButtonFormField<String>(
-                    initialValue: _sistemaSelecionado?.id.isEmpty ?? true ? null : _sistemaSelecionado!.id,
+            ],
+          ),
+          DropdownButtonFormField<String>(
+            key: ValueKey('sistema-${_sistemas.length}-${_sistemaSelecionado?.id}'),
+            initialValue: _sistemaSelecionado?.id.isEmpty ?? true ? null : _sistemaSelecionado!.id,
                     decoration: const InputDecoration(prefixIcon: Icon(Icons.dns_outlined), hintText: 'Ex.: Fluxo Laminar 1, HVAC 3'),
                     items: _sistemas.map((s) => DropdownMenuItem(value: s.id, child: Text(s.nome))).toList(),
                     onChanged: (id) => setState(() => _sistemaSelecionado = _sistemas.firstWhere((s) => s.id == id)),
@@ -1471,7 +1769,8 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                           ),
                           isThreeLine: true,
                           trailing: IconButton(
-                            icon: const Icon(Icons.delete_outline, color: Colors.red),
+                      tooltip: 'Remover máquina',
+                      icon: const Icon(Icons.delete_outline, color: Colors.red),
                             onPressed: () => _removerMaquina(h),
                           ),
                         ),
@@ -1508,7 +1807,8 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                               '${s.area} m² · ${s.volume} m³ · $filtros\nMáquina${maquinas.length > 1 ? 's' : ''}: ${maquinas.isEmpty ? '-' : maquinas.join(', ')}'),
                           isThreeLine: true,
                           trailing: IconButton(
-                            icon: const Icon(Icons.delete_outline, color: Colors.red),
+                      tooltip: 'Remover sala',
+                      icon: const Icon(Icons.delete_outline, color: Colors.red),
                             onPressed: () => setState(() => _salas.remove(s)),
                           ),
                         ),
@@ -1517,7 +1817,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                   const SizedBox(height: 20),
 
                   ],
-                  _secaoEquipamentoFluxoLaminar(),
+          _secaoEquipamento(),
                   const Text('Ensaios', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                   if (_tipoProjetoSelecionado == null)
                     const Padding(
@@ -1558,6 +1858,12 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                               helperText: 'Máximo de ${LimiteObservacoes.linhas} linhas; salvo ao concluir a elaboração.',
                             ),
                           ),
+                        ),
+                  // Equipamento único: pontos e critérios ficam logo abaixo do ensaio marcado, não no fim da tela.
+                  if (selecionado && !_ehHvac && _salas.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 16),
+                      child: _configuracaoDoEnsaio(_salas.first, ensaio.tipo),
                         ),
                     ];
                   }),

@@ -764,6 +764,17 @@ class DatabaseHelper implements ExecucaoDatabase {
     return await db.query('sistemas', orderBy: 'nome ASC');
   }
 
+  Future<int> deleteSistema(String id) async {
+    final db = await database;
+    return await db.delete('sistemas', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<int> contarProjetosDoSistema(String sistemaId) async {
+    final db = await database;
+    final linhas = await db.query('projetos', columns: ['id'], where: 'sistemaId = ?', whereArgs: [sistemaId]);
+    return linhas.length;
+  }
+
   // --- MÉTODOS GERENCIAIS DE SALAS ---
   Future<int> insertSala(Map<String, dynamic> sala, {DatabaseExecutor? executor}) async {
     final db = executor ?? await database;

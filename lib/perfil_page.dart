@@ -115,6 +115,7 @@ class _PerfilPageState extends State<PerfilPage> {
                   children: [
                     Flexible(child: SelectableText(segredo, style: const TextStyle(fontFamily: 'monospace'))),
                     IconButton(
+                      tooltip: 'Copiar chave',
                       icon: const Icon(Icons.copy, size: 18),
                       onPressed: () => Clipboard.setData(ClipboardData(text: segredo)),
                     ),
@@ -537,6 +538,7 @@ class _PerfilPageState extends State<PerfilPage> {
                 padding: const EdgeInsets.all(24.0),
                 child: Form(
                   key: _formKey,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -585,6 +587,7 @@ class _PerfilPageState extends State<PerfilPage> {
                           labelText: 'Senha Atual',
                           prefixIcon: const Icon(Icons.lock_outline),
                           suffixIcon: IconButton(
+                            tooltip: _ocultarSenhaAtual ? 'Mostrar senha' : 'Ocultar senha',
                             icon: Icon(_ocultarSenhaAtual ? Icons.visibility_off : Icons.visibility),
                             onPressed: () => setState(() => _ocultarSenhaAtual = !_ocultarSenhaAtual),
                           ),
@@ -606,6 +609,7 @@ class _PerfilPageState extends State<PerfilPage> {
                           labelText: 'Nova Senha',
                           prefixIcon: const Icon(Icons.lock_reset),
                           suffixIcon: IconButton(
+                            tooltip: _ocultarNovaSenha ? 'Mostrar senha' : 'Ocultar senha',
                             icon: Icon(_ocultarNovaSenha ? Icons.visibility_off : Icons.visibility),
                             onPressed: () => setState(() => _ocultarNovaSenha = !_ocultarNovaSenha),
                           ),
@@ -630,6 +634,7 @@ class _PerfilPageState extends State<PerfilPage> {
                           labelText: 'Confirmar Nova Senha',
                           prefixIcon: const Icon(Icons.lock_outline),
                           suffixIcon: IconButton(
+                            tooltip: _ocultarConfirmaNovaSenha ? 'Mostrar senha' : 'Ocultar senha',
                             icon: Icon(_ocultarConfirmaNovaSenha ? Icons.visibility_off : Icons.visibility),
                             onPressed: () => setState(() => _ocultarConfirmaNovaSenha = !_ocultarConfirmaNovaSenha),
                           ),

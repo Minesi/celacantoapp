@@ -1,5 +1,5 @@
 // lib/filtro_projetos_bar.dart
-// Barra de busca dos pré-relatórios por empresa (CNPJ), tipo de teste, área e data.
+// Barra de busca dos pré-relatórios por empresa (CNPJ), tipo de teste, área, data e status.
 import 'package:flutter/material.dart';
 
 class FiltroProjetos {
@@ -7,16 +7,25 @@ class FiltroProjetos {
   final String? tipoProjeto;
   final String area;
   final DateTime? data;
+  final String? status; // StatusRelatorio.name
 
-  const FiltroProjetos({this.cnpj, this.tipoProjeto, this.area = '', this.data});
+  const FiltroProjetos({this.cnpj, this.tipoProjeto, this.area = '', this.data, this.status});
 
-  bool get vazio => cnpj == null && tipoProjeto == null && area.trim().isEmpty && data == null;
+  /// Status que a lista de Projetos Realizados permite filtrar, com o rótulo exibido.
+  static const Map<String, String> rotulosStatus = {
+    'prontoParaCampo': 'Pronto para campo',
+    'emRevisao': 'Em revisão',
+    'aprovado': 'Aprovado',
+  };
+
+  bool get vazio => cnpj == null && tipoProjeto == null && area.trim().isEmpty && data == null && status == null;
 
   List<Map<String, dynamic>> aplicar(List<Map<String, dynamic>> projetos) {
     final areaBusca = area.trim().toLowerCase();
     return projetos.where((p) {
       if (cnpj != null && p['cnpjEmpresa']?.toString() != cnpj) return false;
       if (tipoProjeto != null && p['tipoProjeto']?.toString() != tipoProjeto) return false;
+      if (status != null && p['status']?.toString() != status) return false;
       if (areaBusca.isNotEmpty && !(p['area']?.toString() ?? '').toLowerCase().contains(areaBusca)) return false;
       if (data != null) {
         final criado = DateTime.tryParse(p['dataCriacao']?.toString() ?? '');
@@ -32,6 +41,7 @@ class FiltroProjetosBar extends StatefulWidget {
   final Map<String, String> nomeEmpresaPorCnpj;
   final FiltroProjetos filtro;
   final ValueChanged<FiltroProjetos> onChanged;
+  final bool mostrarStatus;
 
   const FiltroProjetosBar({
     super.key,
@@ -39,6 +49,7 @@ class FiltroProjetosBar extends StatefulWidget {
     required this.nomeEmpresaPorCnpj,
     required this.filtro,
     required this.onChanged,
+    this.mostrarStatus = false,
   });
 
   @override
@@ -54,13 +65,23 @@ class _FiltroProjetosBarState extends State<FiltroProjetosBar> {
     super.dispose();
   }
 
-  void _emitir({String? cnpj, String? tipo, DateTime? data, bool limparCnpj = false, bool limparTipo = false, bool limparData = false}) {
+  void _emitir({
+    String? cnpj,
+    String? tipo,
+    DateTime? data,
+    String? status,
+    bool limparCnpj = false,
+    bool limparTipo = false,
+    bool limparData = false,
+    bool limparStatus = false,
+  }) {
     final f = widget.filtro;
     widget.onChanged(FiltroProjetos(
       cnpj: limparCnpj ? null : (cnpj ?? f.cnpj),
       tipoProjeto: limparTipo ? null : (tipo ?? f.tipoProjeto),
       area: _areaController.text,
       data: limparData ? null : (data ?? f.data),
+      status: limparStatus ? null : (status ?? f.status),
     ));
   }
 
@@ -115,6 +136,22 @@ class _FiltroProjetosBarState extends State<FiltroProjetosBar> {
               onChanged: (t) => t == null ? _emitir(limparTipo: true) : _emitir(tipo: t),
             ),
           ),
+          if (widget.mostrarStatus)
+            SizedBox(
+              width: 190,
+              child: DropdownButtonFormField<String?>(
+                key: ValueKey('status-${widget.filtro.status}'),
+                initialValue: widget.filtro.status,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Status', isDense: true),
+                items: [
+                  const DropdownMenuItem<String?>(value: null, child: Text('Todos')),
+                  for (final entrada in FiltroProjetos.rotulosStatus.entries)
+                    DropdownMenuItem<String?>(value: entrada.key, child: Text(entrada.value)),
+                ],
+                onChanged: (s) => s == null ? _emitir(limparStatus: true) : _emitir(status: s),
+              ),
+            ),
           SizedBox(
             width: 180,
             child: TextField(

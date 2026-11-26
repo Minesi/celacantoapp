@@ -172,7 +172,8 @@ class RelatorioDocumentoBuilder {
         ['Tipo de projeto', _variaveis['TIPO_PROJETO']!],
         ['Nome / TAG do sistema', _variaveis['SISTEMA']!],
         ['Área', _variaveis['AREA']!],
-        ['Nº do relatório', codigoSequencial(_projeto.id, _projeto.cnpjEmpresa)],
+        // O código CCR-MMMAA-NNN é atribuído pelo servidor na primeira emissão (sequência mensal).
+        ['Nº do relatório', 'Atribuído na emissão (CCR-MMMAA-NNN)'],
         ['Data de emissão', _variaveis['DATA']!],
       ]))
       ..add(BlocoParagrafo(_t(TextosModeloRelatorio.notaConfidencialidade)));
@@ -430,24 +431,26 @@ class RelatorioDocumentoBuilder {
 
   BlocoTabela _tabelaResultados(EnsaioModel ensaio) {
     final ehContagem = ensaio.tipo == TipoEnsaio.contagemParticulas;
-    final porEstado = EstadosMedicao.aplicavel(ensaio.tipo);
+    final salasDoEnsaio = _salasDoEnsaio(ensaio).toList();
+    final porEstado = salasDoEnsaio.any((s) => EstadosMedicao.aplicavelNaSala(s, ensaio.tipo));
     final criterio = TextosModeloRelatorio.ensaios[ensaio.tipo]?.criterioAceitacao ?? '-';
     final linhas = <List<String>>[];
-    for (final sala in _salasDoEnsaio(ensaio)) {
+    for (final sala in salasDoEnsaio) {
       final rotulos = norma.rotulosDosPontos(sala, ensaio.tipo);
       final pontos = dados.pontosPorChave['${sala.id}|${ensaio.tipo.name}'] ?? const [];
+      final salaPorEstado = EstadosMedicao.aplicavelNaSala(sala, ensaio.tipo);
       // Contagem e Ruído: só os estados escolhidos na elaboração.
       for (final estado in EstadosMedicao.daSala(sala, ensaio.tipo)) {
         for (var i = 0; i < rotulos.length; i++) {
           final ponto = pontos.where((p) {
             final mesmoNumero = p['numeroPonto'] == i + 1;
-            return mesmoNumero && (!porEstado || p['estado']?.toString() == estado);
+            return mesmoNumero && (!salaPorEstado || p['estado']?.toString() == estado);
           }).firstOrNull;
           final valor = (ponto?['valor05um']?.toString() ?? '').trim();
           final valor5 = (ponto?['valor5um']?.toString() ?? '').trim();
           linhas.add([
             sala.nome,
-            if (porEstado) EstadosMedicao.rotulo(estado),
+            if (porEstado) salaPorEstado ? EstadosMedicao.rotulo(estado) : '-',
             rotulos[i],
             valor.isEmpty ? '—' : valor,
             if (ehContagem) valor5.isEmpty ? '—' : valor5,
@@ -512,16 +515,4 @@ class RelatorioDocumentoBuilder {
         rotulo: 'Conclusão geral da qualificação de Desempenho:',
       ));
   }
-}
-
-/// Código sequencial do relatório (mesmo formato de functions/modelo_cliente.js):
-/// CNPJ (só dígitos) + data e hora de criação no horário de Brasília, ex.: 12345678000199-20261108-1430.
-String codigoSequencial(String projetoId, String cnpjEmpresa) {
-  final cnpj = cnpjEmpresa.replaceAll(RegExp(r'\D'), '');
-  final milissegundos = int.tryParse(RegExp(r'^PRJ-(\d+)$').firstMatch(projetoId)?.group(1) ?? '');
-  if (cnpj.isEmpty || milissegundos == null) return projetoId;
-  // Brasília é UTC-3 o ano todo desde 2019.
-  final d = DateTime.fromMillisecondsSinceEpoch(milissegundos, isUtc: true).subtract(const Duration(hours: 3));
-  String doisDigitos(int valor) => valor.toString().padLeft(2, '0');
-  return '$cnpj-${d.year}${doisDigitos(d.month)}${doisDigitos(d.day)}-${doisDigitos(d.hour)}${doisDigitos(d.minute)}';
 }

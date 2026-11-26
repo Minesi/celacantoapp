@@ -24,6 +24,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:celacantoapp/database_helper.dart';
 import 'package:celacantoapp/firebase_options.dart';
 import 'package:celacantoapp/main.dart' show MyApp;
+import 'package:celacantoapp/sessao_local.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -175,6 +176,8 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1400, 2200));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
+    // A sessão agora é mantida entre aberturas do app; o teste precisa começar na tela de login.
+    await const SessaoLocal().marcarEncerrada();
     await tester.pumpWidget(RepaintBoundary(key: repaintKey, child: const MyApp()));
     await aguardar(tester, const Duration(milliseconds: 500));
 

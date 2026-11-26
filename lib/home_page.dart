@@ -1,6 +1,7 @@
 // lib/home_page.dart
 import 'package:celacantoapp/editar_banco_dados_page.dart';
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'auth_service.dart'; // Importante para reconhecer o PerfilUsuario
 import 'cadastro_page.dart';
 import 'campo_relatorio_page.dart';
@@ -10,6 +11,8 @@ import 'perfil_page.dart';
 import 'projetos_realizados_page.dart';
 import 'qr_code_scanner_page.dart';
 import 'gestao_ferramentas_page.dart';
+import 'main.dart' show LoginPage;
+import 'status_sincronizacao.dart';
 import 'captura_ocr_page.dart'; // Import da nova página de captura OCR (Teste)
 
 class HomePage extends StatelessWidget {
@@ -80,6 +83,7 @@ class HomePage extends StatelessWidget {
                   ),
                 ],
               ),
+              const StatusSincronizacao(),
 
               // --- CORPO CENTRALIZADO: Menu de Botões ---
               Expanded(
@@ -97,6 +101,7 @@ class HomePage extends StatelessWidget {
                             label: 'Elaboração do Relatório',
                             icon: Icons.fact_check_outlined,
                             isEnable: _temAcessoElaboracao,
+                            bloqueio: 'Disponível para redator e admin.',
                             onPressed: () {
                               Navigator.push(
                                 context,
@@ -115,12 +120,15 @@ class HomePage extends StatelessWidget {
                             label: 'Utilização do Relatório',
                             icon: Icons.edit_note_outlined,
                             isEnable: _temAcessoTecnico,
+                            bloqueio: 'Disponível para técnico e admin.',
                             onPressed: () {
                               Navigator.push(
                                 context,
                                 MaterialPageRoute(
                                   builder: (context) => CampoRelatorioPage(
                                     emailLogado: emailUsuario,
+                                    perfilLogado: perfil,
+                                    nomeLogado: nomeUsuario,
                                     capturadorFoto: capturadorFoto,
                                   ),
                                 ),
@@ -155,6 +163,7 @@ class HomePage extends StatelessWidget {
                                 .construction_outlined, // Ícone seguindo o estilo outline dos demais
                             isEnable:
                                 _temAcessoAvancado, // Segue a mesma trava de segurança restrita
+                            bloqueio: 'Disponível para supervisor e admin.',
                             onPressed: () {
                               Navigator.push(
                                 context,
@@ -192,6 +201,7 @@ class HomePage extends StatelessWidget {
                             label: 'Cadastrar Novo Usuário',
                             icon: Icons.person_add_alt_1_outlined,
                             isEnable: _temAcessoAvancado,
+                            bloqueio: 'Disponível para supervisor e admin.',
                             onPressed: () {
                               Navigator.push(
                                 context,
@@ -227,29 +237,33 @@ class HomePage extends StatelessWidget {
                                     ),
                                   ),
                                 );
-                                _mostrarAlerta(
-                                  context,
-                                  'Abrindo Painel do Banco de Dados',
-                                );
                               },
                             ),
                             const SizedBox(height: 12),
 
-                            // Botão: Teste QR Code
-                            _buildMenuButton(
-                              label: 'Teste QR Code',
-                              icon: Icons.qr_code_scanner_outlined,
-                              isEnable: true,
-                              onPressed: () => _abrirLeitorQrCode(context),
-                            ),
-                            const SizedBox(height: 12),
-
-                            // Botão: Teste OCR ajustado para chamar o método assíncrono isolado
-                            _buildMenuButton(
-                              label: 'Teste OCR',
-                              icon: Icons.document_scanner_outlined,
-                              isEnable: true,
-                              onPressed: () => _abrirLeitorOcr(context),
+                            // Ferramentas de diagnóstico (admin), separadas das funções do dia a dia
+                            Theme(
+                              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                              child: ExpansionTile(
+                                tilePadding: const EdgeInsets.symmetric(horizontal: 8),
+                                leading: const Icon(Icons.build_circle_outlined),
+                                title: const Text('Diagnóstico (admin)'),
+                                children: [
+                                  _buildMenuButton(
+                                    label: 'Teste QR Code',
+                                    icon: Icons.qr_code_scanner_outlined,
+                                    isEnable: true,
+                                    onPressed: () => _abrirLeitorQrCode(context),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  _buildMenuButton(
+                                    label: 'Teste OCR',
+                                    icon: Icons.document_scanner_outlined,
+                                    isEnable: true,
+                                    onPressed: () => _abrirLeitorOcr(context),
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
                         ],
@@ -265,17 +279,21 @@ class HomePage extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Text(
-                        'v1.0.0',
-                        style: TextStyle(
-                          color: Colors.grey[500],
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
+                      FutureBuilder<PackageInfo>(
+                        future: PackageInfo.fromPlatform(),
+                        builder: (context, snapshot) => Text(
+                          snapshot.hasData ? 'v${snapshot.data!.version}' : '',
+                          style: TextStyle(
+                            color: Colors.grey[500],
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                          ),
                         ),
                       ),
                       Tooltip(
                         message: 'Sincronizar projetos pendentes',
                         child: IconButton(
+                          tooltip: 'Sincronizar projetos pendentes',
                           onPressed: () => _sincronizarProjetos(context),
                           icon: const Icon(Icons.sync_outlined),
                         ),
@@ -283,7 +301,16 @@ class HomePage extends StatelessWidget {
                     ],
                   ),
                   TextButton.icon(
-                    onPressed: () => Navigator.of(context).pop(),
+                    onPressed: () async {
+                      await AuthService().sair();
+                      if (!context.mounted) return;
+                      Navigator.of(context).pushAndRemoveUntil(
+                        MaterialPageRoute(
+                          builder: (_) => LoginPage(capturadorFoto: capturadorFoto),
+                        ),
+                        (_) => false,
+                      );
+                    },
                     icon: const Icon(
                       Icons.exit_to_app,
                       size: 16,
@@ -337,36 +364,37 @@ class HomePage extends StatelessWidget {
     }
   }
 
-  // Componente de botão reutilizável que aplica o efeito esmaecido
+  // Componente de botão reutilizável: sem permissão, o botão fica esmaecido e explica o motivo ao toque
   Widget _buildMenuButton({
     required String label,
     required IconData icon,
     required bool isEnable,
     required VoidCallback? onPressed,
+    String? bloqueio,
   }) {
-    return Opacity(
-      // Se estiver desativado, aplica opacidade de 35% (efeito esmaecido)
-      opacity: isEnable ? 1.0 : 0.35,
-      child: ElevatedButton.icon(
-        onPressed: isEnable ? onPressed : null,
-        icon: Icon(icon),
-        label: Text(label),
-        style: ElevatedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
-          alignment:
-              Alignment.centerLeft, // Alinha o texto à esquerda dentro do botão
-          elevation: isEnable ? 2 : 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+    return Builder(
+      builder: (context) => Opacity(
+        opacity: isEnable ? 1.0 : 0.45,
+        child: ElevatedButton.icon(
+          onPressed: isEnable
+              ? onPressed
+              : () {
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(SnackBar(content: Text(bloqueio ?? 'Sem permissão para esta função.')));
+                },
+          icon: Icon(icon),
+          label: Text(label),
+          style: ElevatedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
+            alignment: Alignment.centerLeft,
+            elevation: isEnable ? 2 : 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
           ),
         ),
       ),
-    );
-  }
-
-  void _mostrarAlerta(BuildContext context, String mensagem) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(mensagem), duration: const Duration(seconds: 1)),
     );
   }
 

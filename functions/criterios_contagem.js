@@ -4,6 +4,8 @@
 
 const REPOUSO = "repouso";
 const OPERACAO = "operacao";
+// Ruído sem separação por estado (ex.: Capela de Exaustão); espelha EstadosMedicao.unico.
+const SEM_ESTADO = "unico";
 const ENSAIOS_POR_ESTADO = new Set(["contagemParticulas", "nivelRuido"]);
 
 // [0,5 µm, 5 µm] em partículas/m³; null = não definido pela norma.
@@ -36,6 +38,7 @@ function rotuloEstado(estado) {
 function estadosDoEnsaio(sala, tipo) {
   if (!ENSAIOS_POR_ESTADO.has(tipo)) return [""];
   const escolha = texto(configDoEnsaio(sala, tipo).estado);
+  if (escolha === SEM_ESTADO) return [""];
   if (escolha === REPOUSO) return [REPOUSO];
   if (escolha === OPERACAO) return [OPERACAO];
   return [REPOUSO, OPERACAO];

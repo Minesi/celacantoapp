@@ -167,22 +167,23 @@ class PreviewRelatorioWidget extends StatelessWidget {
     final resumo = resumosPorEnsaio[tipo.name] ?? '';
     final salasAplicaveis = salas.where((s) => ensaio.aplicavelGraus.contains(s.grau)).toList();
     final ehContagem = tipo == TipoEnsaio.contagemParticulas;
-    final porEstado = EstadosMedicao.aplicavel(tipo);
+    final porEstado = salasAplicaveis.any((s) => EstadosMedicao.aplicavelNaSala(s, tipo));
 
     final linhas = <List<String>>[];
     for (final sala in salasAplicaveis) {
       final rotulos = norma.rotulosDosPontos(sala, tipo);
       final pontos = pontosPorChave?['${sala.id}|${tipo.name}'] ?? const [];
+      final salaPorEstado = EstadosMedicao.aplicavelNaSala(sala, tipo);
       for (final estado in EstadosMedicao.daSala(sala, tipo)) {
         for (var i = 0; i < rotulos.length; i++) {
           final ponto = pontos
-              .where((p) => p['numeroPonto'] == i + 1 && (!porEstado || p['estado']?.toString() == estado))
+              .where((p) => p['numeroPonto'] == i + 1 && (!salaPorEstado || p['estado']?.toString() == estado))
               .firstOrNull;
           final valor = ponto?['valor05um']?.toString() ?? '';
           final valor5 = ponto?['valor5um']?.toString() ?? '';
           linhas.add([
             if (_ehHvac) sala.nome,
-            if (porEstado) EstadosMedicao.rotulo(estado),
+            if (porEstado) salaPorEstado ? EstadosMedicao.rotulo(estado) : '-',
             rotulos[i],
             valor.isEmpty ? '—' : valor,
             if (ehContagem) valor5.isEmpty ? '—' : valor5,

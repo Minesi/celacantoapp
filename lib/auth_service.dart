@@ -7,6 +7,7 @@ import 'cloud_functions_client.dart';
 import 'firestore_colecoes.dart';
 import 'usuario_model.dart';
 import 'offline_authorization_service.dart';
+import 'sessao_local.dart';
 
 // redator = equipe de elaboração/estrutura prévia do relatório (antes de ir a campo)
 enum PerfilUsuario { admin, tecnico, supervisor, redator }
@@ -14,7 +15,8 @@ enum PerfilUsuario { admin, tecnico, supervisor, redator }
 class UsuarioLogado {
   final String nome;
   final PerfilUsuario perfil;
-  UsuarioLogado({required this.nome, required this.perfil});
+  final String email;
+  UsuarioLogado({required this.nome, required this.perfil, this.email = ''});
 }
 
 class AuthService {
@@ -25,6 +27,26 @@ class AuthService {
   // --- ATENÇÃO: Instâncias declaradas no escopo correto da classe ---
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final SessaoLocal _sessaoLocal = const SessaoLocal();
+
+  /// Reabre a sessão do Firebase Auth (disponível offline) até o usuário tocar em "Sair".
+  /// Não há limite de inatividade: o perfil vem primeiro do cache local, para o app não cair no
+  /// login quando a rede do campo estiver lenta ou ausente. Retorna null quando é preciso fazer login.
+  Future<UsuarioLogado?> restaurarSessao() async {
+    final usuario = _auth.currentUser;
+    if (usuario == null || await _sessaoLocal.encerradaPeloUsuario()) return null;
+    return await _buscarPerfilDoFirestore(usuario.uid, fonte: Source.cache) ??
+        await _buscarPerfilDoFirestore(usuario.uid);
+  }
+
+  /// Encerra a sessão no app; a credencial do Firebase fica guardada para o login offline em campo.
+  Future<void> sair() async {
+    try {
+      await _sessaoLocal.marcarEncerrada();
+    } catch (e) {
+      debugPrint('Falha ao registrar o encerramento da sessão: $e');
+    }
+  }
 
   /// Método utilitário para extrair o domínio corporativo pós-@ de forma higienizada
   String extrairDominio(String email) {
@@ -47,8 +69,21 @@ class AuthService {
     }
   }
 
+  /// Motivo da última falha em [loginLocal], para a tela dizer o que realmente aconteceu.
+  String mensagemErroLogin = 'E-mail ou senha incorretos.';
+
+  static String _mensagemDoErroDeLogin(String codigo) => switch (codigo) {
+        'network-request-failed' || 'timeout' =>
+          'Sem conexão com a internet. O primeiro acesso neste aparelho precisa de internet.',
+        'too-many-requests' => 'Muitas tentativas. Aguarde alguns minutos e tente novamente.',
+        'user-disabled' => 'Esta conta está desativada. Procure o administrador.',
+        'invalid-email' => 'E-mail inválido. Confira o endereço digitado.',
+        _ => 'E-mail ou senha incorretos.',
+      };
+
   /// 2. Realiza o login (Suporta validação via Cache Offline se já logado antes)
   Future<UsuarioLogado?> loginLocal(String email, String senha) async {
+    mensagemErroLogin = 'E-mail ou senha incorretos.';
     try {
       // 1. Tenta autenticar contra o servidor do Firebase Auth
       UserCredential userCredential = await _auth.signInWithEmailAndPassword(
@@ -58,7 +93,13 @@ class AuthService {
 
       if (userCredential.user != null) {
         await _sincronizarPerfilClaim();
-        return await _buscarPerfilDoFirestore(userCredential.user!.uid);
+        final usuario = await _abrirSessao(await _buscarPerfilDoFirestore(userCredential.user!.uid));
+        if (usuario == null) {
+          mensagemErroLogin = 'Não foi possível carregar o perfil do usuário. Verifique a internet e tente de novo.';
+        } else {
+          await _sessaoLocal.salvarUltimoEmail(email);
+        }
+        return usuario;
       }
     } on FirebaseAuthException catch (e) {
       // --- TRATAMENTO OFFLINE ---
@@ -66,13 +107,22 @@ class AuthService {
       // Uma rejeição real de credencial (senha errada, conta desabilitada, etc.) nunca cai aqui.
       final foiFalhaDeRede = e.code == 'network-request-failed' || e.code == 'timeout';
       if (foiFalhaDeRede && _auth.currentUser != null && _auth.currentUser!.email == email.trim().toLowerCase()) {
-        return await _buscarPerfilDoFirestore(_auth.currentUser!.uid);
+        return await _abrirSessao(await _buscarPerfilDoFirestore(_auth.currentUser!.uid));
       }
+      mensagemErroLogin = _mensagemDoErroDeLogin(e.code);
       debugPrint('Falha de login: ${e.code} - ${e.message}');
     } catch (e) {
+      mensagemErroLogin = 'Não foi possível entrar agora. Tente novamente.';
       debugPrint('Falha de login (erro inesperado): $e');
     }
     return null;
+  }
+
+  Future<String> ultimoEmailDeLogin() => _sessaoLocal.ultimoEmail();
+
+  Future<UsuarioLogado?> _abrirSessao(UsuarioLogado? usuario) async {
+    if (usuario != null) await _sessaoLocal.marcarAtiva();
+    return usuario;
   }
 
   /// Registra o claim 'perfil' no servidor; falha não impede o login.
@@ -85,16 +135,23 @@ class AuthService {
   }
 
   /// Método auxiliar interno para buscar o perfil no Firestore (usa cache se offline)
-  Future<UsuarioLogado?> _buscarPerfilDoFirestore(String uid) async {
+  Future<UsuarioLogado?> _buscarPerfilDoFirestore(String uid, {Source fonte = Source.serverAndCache}) async {
     try {
-      DocumentSnapshot doc = await _firestore.collection(FirestoreColecoes.usuarios).doc(uid).get();
+      DocumentSnapshot doc = await _firestore
+          .collection(FirestoreColecoes.usuarios)
+          .doc(uid)
+          .get(GetOptions(source: fonte));
 
       if (doc.exists && doc.data() != null) {
         final usuario = UsuarioModel.fromFirestore(
           doc.data() as Map<String, dynamic>, 
           doc.id
         );
-        return UsuarioLogado(nome: usuario.nome, perfil: usuario.perfil);
+        return UsuarioLogado(
+          nome: usuario.nome,
+          perfil: usuario.perfil,
+          email: _auth.currentUser?.email ?? usuario.email,
+        );
       }
     } catch (e) {
       debugPrint('Falha ao buscar perfil no Firestore: $e');

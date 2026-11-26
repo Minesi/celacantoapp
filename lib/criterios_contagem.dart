@@ -13,6 +13,9 @@ class EstadosMedicao {
   static const String operacao = 'operacao';
   static const String ambos = 'ambos';
 
+  /// Ruído do equipamento sem separação por estado (ex.: Capela de Exaustão).
+  static const String unico = 'unico';
+
   /// Escolhas da elaboração (valor gravado em configEnsaios[tipo]['estado']).
   static const Map<String, String> opcoes = {
     repouso: 'Repouso',
@@ -22,6 +25,10 @@ class EstadosMedicao {
 
   /// Ensaios medidos por estado: Contagem de Partículas e Nível de Ruído.
   static bool aplicavel(TipoEnsaio tipo) => tipo == TipoEnsaio.contagemParticulas || tipo == TipoEnsaio.nivelRuido;
+
+  /// Como [aplicavel], mas respeita o ruído marcado como [unico] na elaboração.
+  static bool aplicavelNaSala(SalaModel sala, TipoEnsaio tipo) =>
+      aplicavel(tipo) && sala.configEnsaios[tipo.name]?['estado']?.toString() != unico;
 
   static String rotulo(String estado) => estado == operacao ? 'Operação' : 'Repouso';
 
@@ -33,7 +40,7 @@ class EstadosMedicao {
       };
 
   static List<String> daSala(SalaModel sala, TipoEnsaio tipo) =>
-      aplicavel(tipo) ? doConfig(sala.configEnsaios[tipo.name]) : const [repouso];
+      aplicavelNaSala(sala, tipo) ? doConfig(sala.configEnsaios[tipo.name]) : const [repouso];
 }
 
 class ClassificacaoContagem {

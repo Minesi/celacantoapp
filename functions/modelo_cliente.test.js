@@ -9,6 +9,9 @@ const {
   aplicarMesclagemVertical,
   aplicarObservacoesPorAnexo,
   codigoSequencial,
+  acompanhanteDoHistorico,
+  chaveMesDoCodigo,
+  formatarCodigoRelatorio,
   condicoesDeEnsaios,
   condicoesDePesagem,
   condicoesDoModelo,
@@ -358,6 +361,44 @@ test("modelo Pesagem cria uma linha por ponto e mostra só o estado escolhido no
   assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
 });
 
+test("modelo Amostragem segue a Pesagem com ruído sem estado e limite superior de confiança na contagem", () => {
+  const amostragem = {
+    ...EQUIPAMENTO_FLUXO,
+    nome: "CF 09",
+    configEnsaios: {
+      ...EQUIPAMENTO_FLUXO.configEnsaios,
+      nivelRuido: { pontos: "5", estado: "unico" },
+      contagemParticulas: { pontos: "1", estado: "ambos", classe_repouso: "Grau A", classe_operacao: "Grau A" },
+    },
+  };
+  const serie = (ensaioTipo, quantidade, valor, extra = {}) =>
+    Array.from({ length: quantidade }, (_, i) => ({ ensaioTipo, numeroPonto: i + 1, valor05um: valor, salaId: "S1", ...extra }));
+  const pontosLeitura = [
+    ...pontosDoEquipamento().filter((p) => !["nivelRuido", "contagemParticulas"].includes(p.ensaioTipo)),
+    ...serie("nivelRuido", 5, "4711"),
+    ...serie("contagemParticulas", 1, "34", { estado: "repouso", valor5um: "2" }),
+    ...serie("contagemParticulas", 1, "75", { estado: "operacao", valor5um: "12" }),
+  ];
+  const dados = placeholdersDeResultados({ pontosLeitura, salas: [amostragem] });
+  assert.deepEqual(dados.ruidoPontos.map((l) => l.ponto), ["1", "2", "3", "4", "5"]);
+  const { texto } = renderizarModeloCompleto(ARQUIVOS_DE_TEMPLATE[templateIdParaProjeto("Cabine de Amostragem")], {
+    ...dados,
+    ...condicoesDoModelo("amostragem", { ensaiosSelecionados: TODOS_OS_ENSAIOS }),
+  });
+  assert.match(texto, /Qualificação de Performance da Cabine de Amostragem/);
+  assert.match(texto, /ANEXO 6 - PARALELISMO DO FLUXO DE AR/);
+  assert.match(texto, /ANEXO 8 - VISUALIZAÇÃO DO FLUXO DE AR/);
+  assert.match(texto, /Valor do Limite Superior de Confiança/);
+  assert.doesNotMatch(texto, /Média Encontrada/);
+  assert.match(texto, /Grau A \(Repouso\)/);
+  assert.match(texto, /Grau A \(Operação\)/);
+  assert.doesNotMatch(texto, /PONTOS DE MEDIÇÕESEstado/);
+  assert.equal(texto.split("4711").length - 1, 5); // uma linha por ponto, sem repetir por estado
+  assert.doesNotMatch(texto, /Pesagem/);
+  assert.equal(texto.includes("[[mescla"), false);
+  assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
+});
+
 test("modelo Fluxo Laminar repete a linha de calibração uma vez por instrumento", () => {
   const zip = new PizZip(fs.readFileSync(path.join(__dirname, "templates", "fluxo_laminar.docx")));
   normalizarTagsTemplate(zip);
@@ -517,7 +558,6 @@ test("velocidade da Pesagem calcula média, área e vazão por filtro", () => {
       { ponto: "1", valor: "0,46" },
       { ponto: "2", valor: "0,46" },
     ],
-    mediaEsperada: "-",
     mediaMs: "0,46",
     criterioDesvio: "\u2264 15%",
     desvioCalculado: "0",
@@ -622,6 +662,25 @@ test("resultado geral de cada ensaio marca conforme ou não conforme", () => {
   assert.equal(dados.marca_conf_RUIDO, "");
 });
 
+test("resultado geral marca Informativo quando o técnico não julga a conformidade", () => {
+  const dados = placeholdersDeResultados({
+    resultadosEnsaios: [
+      { ensaioTipo: "nivelRuido", conforme: null, dados: { informativo: true } },
+      { ensaioTipo: "luminosidade", conforme: null },
+      { ensaioTipo: "visualizacaoFluxo", conforme: null, dados: { informativo: true } },
+    ],
+  });
+  assert.deepEqual([dados.marca_conf_RUIDO, dados.marca_nconf_RUIDO, dados.marca_info_RUIDO], ["", "", "X"]);
+  assert.equal(dados.marca_info_LUMINOSIDADE, "");
+  assert.equal(dados.vis_resultado, "Informativo");
+  for (const arquivo of Object.values(ARQUIVOS_DE_TEMPLATE)) {
+    const zip = new PizZip(fs.readFileSync(path.join(__dirname, "templates", arquivo)));
+    const documento = zip.file("word/document.xml").asText().replace(/<[^>]+>/g, "");
+    const naoConformes = (documento.match(/\{marca_nconf_[A-Z_]+\}/g) || []).length;
+    assert.equal((documento.match(/\(\s*\{marca_info_[A-Z_]+\}\s*\) Informativo/g) || []).length, naoConformes, arquivo);
+  }
+});
+
 test("luminosidade da Pesagem exige todos os pontos a 500 lux ou mais", () => {
   const pontos = [600, 550, 480].map((valor, i) => ({ ensaioTipo: "luminosidade", numeroPonto: i + 1, valor05um: String(valor) }));
   assert.equal(placeholdersDeResultados({ pontosLeitura: pontos }).luminosidadePontos[0].resultado, "Não conforme");
@@ -666,6 +725,7 @@ test("observações limitam a cinco linhas e quebram por palavra", () => {
 for (const [template, condicoes] of [
   ["fluxo_laminar.docx", condicoesDeEnsaios],
   ["cabine_de_pesagem.docx", condicoesDePesagem],
+  ["cabine_de_amostragem.docx", condicoesDePesagem],
 ]) {
   test(`${template} mostra em cada anexo só as observações do próprio ensaio`, () => {
     const texto = renderizarComObservacoes(
@@ -698,6 +758,17 @@ test("código sequencial usa CNPJ + data e hora de criação no horário de Bras
     "12345678000199-20260102-0004",
   );
   assert.equal(codigoSequencial({ id: "PRJ-1" }), "PRJ-1");
+  assert.equal(codigoSequencial({ id, cnpjEmpresa: "12345678000199", codigoRelatorio: "CCR-DEZ26-007" }), "CCR-DEZ26-007");
+});
+
+test("código CCR usa o mês de Brasília e recomeça a numeração a cada mês", () => {
+  // 01/12/2026 01:00 UTC ainda é 30/11 em Brasília.
+  const virada = new Date(Date.UTC(2026, 11, 1, 1, 0));
+  assert.equal(chaveMesDoCodigo(virada), "2026-11");
+  assert.equal(formatarCodigoRelatorio(116, virada), "CCR-NOV26-116");
+  const dezembro = new Date(Date.UTC(2026, 11, 1, 15, 0));
+  assert.equal(chaveMesDoCodigo(dezembro), "2026-12");
+  assert.equal(formatarCodigoRelatorio(1, dezembro), "CCR-DEZ26-001");
 });
 
 // ---------------------------------------------------------------- Capela, CSB e HVAC (modelos do cliente)
@@ -708,10 +779,11 @@ test("tipos de projeto escolhem o modelo do cliente certo", () => {
   assert.equal(templateIdParaProjeto("Fluxo Laminar"), "fluxo_laminar");
   assert.equal(templateIdParaProjeto("Cabine de Pesagem"), "pesagem");
   assert.equal(templateIdParaProjeto("Pesagem"), "pesagem");
+  assert.equal(templateIdParaProjeto("Cabine de Amostragem"), "amostragem");
   assert.equal(templateIdParaProjeto("Cabine de Segurança Biológica"), "csb");
   assert.equal(templateIdParaProjeto("Capela de Exaustão"), "capela");
   assert.equal(templateIdParaProjeto("HVAC"), "hvac");
-  for (const id of ["fluxo_laminar", "pesagem", "csb", "capela", "hvac"]) {
+  for (const id of ["fluxo_laminar", "pesagem", "amostragem", "csb", "capela", "hvac"]) {
     assert.equal(fs.existsSync(path.join(__dirname, "templates", ARQUIVOS_DE_TEMPLATE[id])), true, id);
   }
 });
@@ -754,6 +826,14 @@ test("modelo da Capela mede a velocidade por abertura do visor, com critério e 
   assert.match(texto, /30%: 0,50 a 0,70 m\/s; 15%: (&gt;|>) 0,70 m\/s/);
   assert.equal(/Vet &amp; Cia|Rene Mattiolli/.test(texto), false);
   assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
+});
+
+test("ruído da Capela sem estado gera uma linha por ponto, sem repetir por repouso/operação", () => {
+  const capela = { id: "S1", nome: "CAP 01", configEnsaios: { nivelRuido: { pontos: "5", estado: "unico" } } };
+  const pontosLeitura = serieDePontos("nivelRuido", 5, "65", { estado: "repouso" });
+  const dados = placeholdersDeResultados({ pontosLeitura, salas: [capela] });
+  assert.equal(dados.ruidoPontos.length, 5);
+  assert.ok(dados.ruidoPontos.every((linha) => linha.estado === "-"));
 });
 
 test("modelo da Capela some com os anexos dos ensaios não selecionados e renumera", () => {
@@ -950,6 +1030,54 @@ test("critério de velocidade definido pelo elaborador muda o texto e a conformi
   });
   assert.equal(soMaximo.criterio_velocidade, "\u2264 0,54");
   assert.equal(soMaximo.velocidadeFiltros[1].resultado, "Conforme");
+});
+
+test("acompanhado por mostra quem acompanhou pelo cliente, com a data da execução", () => {
+  assert.equal(acompanhanteDoHistorico([
+    { campo: "acompanhante", valorNovo: "Ana" },
+    { campo: "status", valorNovo: "em_revisao" },
+    { campo: "acompanhante", valorNovo: " Bruno Lima " },
+  ]), "Bruno Lima");
+  assert.equal(acompanhanteDoHistorico([]), "");
+  for (const arquivo of Object.values(ARQUIVOS_DE_TEMPLATE)) {
+    const texto = new PizZip(fs.readFileSync(path.join(__dirname, "templates", arquivo)))
+      .file("word/document.xml").asText().replace(/<[^>]+>/g, "");
+    assert.doesNotMatch(texto, /Acompanhado por: \{ELABORADOR\}/, arquivo);
+    assert.match(texto, /Acompanhado por: \{ACOMPANHANTE\}Data: \{DATA EXECUCAO [A-Z_]+\}/, arquivo);
+  }
+});
+
+test("tabelas de calibração e de assinaturas não têm linhas vazias nem assinatura preenchida", () => {
+  for (const arquivo of Object.values(ARQUIVOS_DE_TEMPLATE)) {
+    const xml = new PizZip(fs.readFileSync(path.join(__dirname, "templates", arquivo))).file("word/document.xml").asText();
+    for (const laco of ["{#instrumentosUtilizados}", "{#participantes}"]) {
+      const inicio = xml.indexOf(laco);
+      const tabela = xml.slice(xml.lastIndexOf("<w:tbl>", inicio), xml.indexOf("</w:tbl>", inicio));
+      const linhas = tabela.match(/<w:tr[ >][\s\S]*?<\/w:tr>/g) || [];
+      const depoisDoLaco = linhas.slice(linhas.findIndex((linha) => linha.includes(laco)) + 1);
+      assert.equal(depoisDoLaco.filter((linha) => !linha.replace(/<[^>]+>/g, "").trim()).length, 0, `${arquivo} ${laco}`);
+    }
+    assert.doesNotMatch(xml.replace(/<[^>]+>/g, ""), /Assinatura:\s*\{ELABORADOR\}/, arquivo);
+  }
+});
+
+// Cada anexo começa em página nova (pedido da cliente: um teste por página).
+test("todos os modelos iniciam cada anexo em página nova", () => {
+  const quebra = (xml) => /pageBreakBefore|w:type="page"|<w:sectPr/.test(xml);
+  for (const arquivo of Object.values(ARQUIVOS_DE_TEMPLATE)) {
+    const xml = new PizZip(fs.readFileSync(path.join(__dirname, "templates", arquivo))).file("word/document.xml").asText();
+    const corpo = xml.slice(xml.indexOf("<w:body>"));
+    const itens = corpo.match(/<w:p[ >][\s\S]*?<\/w:p>|<w:tbl>[\s\S]*?<\/w:tbl>/g) || [];
+    let anexos = 0;
+    itens.forEach((item, indice) => {
+      const texto = item.replace(/<[^>]+>/g, "");
+      if (!/^\s*(anexo|teste)\s*\{anexo_[a-zA-Z]+\}/i.test(texto)) return;
+      anexos += 1;
+      const anteriores = itens.slice(Math.max(0, indice - 3), indice).join("");
+      assert.ok(quebra(item) || quebra(anteriores), `${arquivo}: ${texto.slice(0, 40)}`);
+    });
+    assert.ok(anexos >= 7, arquivo);
+  }
 });
 
 // Padrão comum dos modelos do cliente (Fase 8): termo "Relatório", revisão dinâmica, cliente no rodapé

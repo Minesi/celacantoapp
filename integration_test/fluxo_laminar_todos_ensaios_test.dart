@@ -19,6 +19,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:celacantoapp/database_helper.dart';
 import 'package:celacantoapp/firebase_options.dart';
 import 'package:celacantoapp/main.dart' show MyApp;
+import 'package:celacantoapp/sessao_local.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -324,6 +325,8 @@ void main() {
 
     Future<String?> capturadorFotoFake(BuildContext _) async => fotoFake.path;
 
+    // A sessão agora é mantida entre aberturas do app; o teste precisa começar na tela de login.
+    await const SessaoLocal().marcarEncerrada();
     await tester.pumpWidget(
       RepaintBoundary(
         key: repaintKey,
@@ -548,17 +551,12 @@ void main() {
 
     await tocar(tester, find.text('Contagem de Partículas (0/2)'));
     await waitFor(tester, find.text('Concluir Ensaio'));
-    await preencherResultado(tester, '0,5µm', '100');
-    await preencherResultado(tester, '5µm', '5');
+    await preencherResultado(tester, 'Repouso — Ponto 1 — 0,5µm', '100');
+    await preencherResultado(tester, 'Repouso — 5µm', '5');
+    await preencherResultado(tester, 'Operação — Ponto 1 — 0,5µm', '120');
+    await preencherResultado(tester, 'Operação — 5µm', '6');
     await selecionarConforme(tester);
     await anexarFoto(tester);
-    await escolherNoDropdown(
-      tester,
-      dropdownComRotulo('Estado da medição'),
-      'Operação',
-    );
-    await preencherResultado(tester, '0,5µm', '120');
-    await preencherResultado(tester, '5µm', '6');
     await tocar(tester, find.text('Concluir Ensaio'));
     await waitFor(tester, find.text('Testes realizados: 9 de 9'));
     await aguardarStatus('emRevisao');
@@ -830,8 +828,8 @@ void main() {
       isFalse,
       reason: 'DOCX com placeholder sem substituição',
     );
-    // Cabeçalho com o código sequencial: CNPJ (só dígitos) + data e hora de criação.
-    expect(texto, contains('11222333000181-'));
+    // Cabeçalho com o código do relatório no padrão CCR-MMMAA-NNN.
+    expect(RegExp(r'CCR-[A-Z]{3}\d{2}-\d{3}').hasMatch(texto), isTrue, reason: 'DOCX sem código CCR');
     expect(texto, isNot(contains('REGISTRO ESTRUTURADO DOS ENSAIOS')));
     // Ruído só em operação e Tabela de teste com a classe escolhida.
     expect(texto, contains('classe de limpeza “Grau B”'));

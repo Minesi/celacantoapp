@@ -2,11 +2,28 @@
 // Captura da foto de evidência (ex.: fita do contador de partículas) exigida antes de
 // finalizar determinados ensaios em campo.
 import 'dart:async';
+import 'dart:io';
 import 'package:camera/camera.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-Future<String?> abrirCapturaFotoEvidencia(BuildContext context) =>
-  Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const EvidenciaFotoPage()));
+/// Desktop (Windows/Linux/macOS) não tem câmera pelo plugin: a evidência é um arquivo de imagem escolhido.
+bool get _capturaPorArquivo => !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+
+Future<String?> abrirCapturaFotoEvidencia(BuildContext context) async {
+  if (_capturaPorArquivo) return escolherImagemEvidencia();
+  return Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const EvidenciaFotoPage()));
+}
+
+/// Seleciona uma imagem do disco para usar como foto de evidência; `null` se cancelado.
+Future<String?> escolherImagemEvidencia() async {
+  final resultado = await FilePicker.platform.pickFiles(
+    type: FileType.custom,
+    allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp', 'gif'],
+  );
+  return resultado?.files.single.path;
+}
 
 class EvidenciaFotoPage extends StatefulWidget {
   const EvidenciaFotoPage({super.key});
@@ -94,8 +111,22 @@ class _EvidenciaFotoPageState extends State<EvidenciaFotoPage> with WidgetsBindi
       backgroundColor: Colors.black,
       appBar: AppBar(title: const Text('Foto da Evidência'), backgroundColor: Colors.black),
       body: _erroNaCamera
-          ? const Center(
-              child: Text('Câmera indisponível neste dispositivo.', style: TextStyle(color: Colors.white)),
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('Câmera indisponível neste dispositivo.', style: TextStyle(color: Colors.white)),
+                  const SizedBox(height: 16),
+                  ElevatedButton.icon(
+                    onPressed: () async {
+                      final caminho = await escolherImagemEvidencia();
+                      if (caminho != null && context.mounted) Navigator.of(context).pop(caminho);
+                    },
+                    icon: const Icon(Icons.folder_open),
+                    label: const Text('Escolher imagem do aparelho'),
+                  ),
+                ],
+              ),
             )
           : (_cameraController == null || !_cameraController!.value.isInitialized)
               ? const Center(child: CircularProgressIndicator())

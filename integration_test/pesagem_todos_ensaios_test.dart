@@ -1,6 +1,7 @@
-// E2E da Pesagem com os oito ensaios selecionados.
+// E2E da Cabine de Pesagem (padrão) ou da Cabine de Amostragem com os oito ensaios selecionados.
 // Executar a partir da raiz do projeto:
 // flutter test integration_test/pesagem_todos_ensaios_test.dart -d windows --dart-define=E2E_EMAIL=<admin> --dart-define=E2E_SENHA=<senha>
+// Amostragem: acrescente --dart-define=E2E_TIPO=amostragem (ruído sem estado, contagem Grau A).
 
 import 'dart:convert';
 import 'dart:io';
@@ -19,6 +20,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:celacantoapp/database_helper.dart';
 import 'package:celacantoapp/firebase_options.dart';
 import 'package:celacantoapp/main.dart' show MyApp;
+import 'package:celacantoapp/sessao_local.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -28,30 +30,36 @@ void main() {
   const e2eAndroid = bool.fromEnvironment('E2E_ANDROID');
   const cnpjEmpresaTeste = '11.222.333/0001-81';
   const nomeFantasiaTeste = 'EMPRESA TESTE AUTOMATIZADO';
-  const tipoProjeto = 'Cabine de Pesagem';
-  // Pontos exigidos por ensaio: ruído e contagem contam dois estados.
-  const totalExigido = 25;
+  const ehAmostragem = String.fromEnvironment('E2E_TIPO') == 'amostragem';
+  const rotuloTipo = ehAmostragem ? 'Amostragem' : 'Pesagem';
+  const tipoProjeto = ehAmostragem ? 'Cabine de Amostragem' : 'Cabine de Pesagem';
+  // A Amostragem mede o ruído numa única série; a Pesagem, em repouso e em operação.
+  const pontosRuido = ehAmostragem ? 5 : 10;
+  const classeContagem = ehAmostragem ? 'Grau A' : 'Grau C';
+  // Pontos exigidos por ensaio: contagem conta dois estados (e o ruído também, na Pesagem).
+  const totalExigido = 15 + pontosRuido;
   final semCredenciais = emailTeste.isEmpty || senhaTeste.isEmpty;
   final dominioTeste = emailTeste.split('@').last.toLowerCase();
   final marca = DateTime.now().millisecondsSinceEpoch;
-  final nomeSistemaTeste = 'SISTEMA PESAGEM E2E $marca';
-  final areaTeste = 'AREA PESAGEM E2E $marca';
+  final sufixoTag = ehAmostragem ? 'AMO' : 'PES';
+  final nomeSistemaTeste = 'SISTEMA ${rotuloTipo.toUpperCase()} E2E $marca';
+  final areaTeste = 'AREA ${rotuloTipo.toUpperCase()} E2E $marca';
   final repaintKey = GlobalKey();
   final screenshotsDir = Directory(
-    '${Directory.systemTemp.path}${Platform.pathSeparator}celacanto-e2e-pesagem-$marca',
+    '${Directory.systemTemp.path}${Platform.pathSeparator}celacanto-e2e-${rotuloTipo.toLowerCase()}-$marca',
   );
   final passos = <String>[];
   final tags = <String, String>{
-    'Manômetro': 'MAN-PES-E2E-$marca',
-    'Anemômetro': 'ANE-PES-E2E-$marca',
-    'Fotômetro': 'FOT-PES-E2E-$marca',
-    'Decibelímetro': 'DEC-PES-E2E-$marca',
-    'Luxímetro': 'LUX-PES-E2E-$marca',
-    'Máquina de Fumaça': 'FUM-PES-E2E-$marca',
-    'Contador de Partículas': 'CNT-PES-E2E-$marca',
+    'Manômetro': 'MAN-$sufixoTag-E2E-$marca',
+    'Anemômetro': 'ANE-$sufixoTag-E2E-$marca',
+    'Fotômetro': 'FOT-$sufixoTag-E2E-$marca',
+    'Decibelímetro': 'DEC-$sufixoTag-E2E-$marca',
+    'Luxímetro': 'LUX-$sufixoTag-E2E-$marca',
+    'Máquina de Fumaça': 'FUM-$sufixoTag-E2E-$marca',
+    'Contador de Partículas': 'CNT-$sufixoTag-E2E-$marca',
   };
   final fotoFake = File(
-    '${Directory.systemTemp.path}${Platform.pathSeparator}celacanto-pes-e2e-$marca.png',
+    '${Directory.systemTemp.path}${Platform.pathSeparator}celacanto-$sufixoTag-e2e-$marca.png',
   );
   var numeroPasso = 0;
   String? projetoIdExecucao;
@@ -285,7 +293,7 @@ void main() {
     }
     if (semCredenciais) return;
     final relatorio = StringBuffer()
-      ..writeln('# Execução E2E — Pesagem com os oito ensaios')
+      ..writeln('# Execução E2E — $tipoProjeto com os oito ensaios')
       ..writeln()
       ..writeln('Data/Hora: ${DateTime.now()}  ')
       ..writeln('Usuário: $emailTeste  ')
@@ -301,7 +309,7 @@ void main() {
     ).writeAsString(relatorio.toString());
   });
 
-  testWidgets('Pesagem: executa os oito ensaios, aprova e emite DOCX', (
+  testWidgets('$rotuloTipo: executa os oito ensaios, aprova e emite DOCX', (
     tester,
   ) async {
     final alvoDesktop = defaultTargetPlatform == TargetPlatform.windows ||
@@ -314,6 +322,8 @@ void main() {
 
     Future<String?> capturadorFotoFake(BuildContext _) async => fotoFake.path;
 
+    // A sessão agora é mantida entre aberturas do app; o teste precisa começar na tela de login.
+    await const SessaoLocal().marcarEncerrada();
     await tester.pumpWidget(
       RepaintBoundary(
         key: repaintKey,
@@ -350,7 +360,8 @@ void main() {
     await waitFor(tester, find.text('Empresa Cliente'));
     final dropdownsTexto = find.byType(DropdownButtonFormField<String>);
     await escolherNoDropdown(tester, dropdownsTexto.at(0), nomeFantasiaTeste);
-    await escolherNoDropdown(tester, dropdownsTexto.at(1), tipoProjeto);
+    await escolherNoDropdown(tester, dropdownsTexto.at(1), 'Cabine');
+    await escolherNoDropdown(tester, dropdownComRotulo('Tipo de cabine'), rotuloTipo);
     await tester.enterText(
       find.widgetWithText(TextField, 'Área / local de instalação do equipamento'),
       areaTeste,
@@ -385,11 +396,6 @@ void main() {
       await tocar(tester, checkbox);
     }
 
-    await preencherCampo(
-      tester,
-      campoFormulario('Média esperada (m/s)'),
-      '0,45',
-    );
     // Campos "Pontos" na ordem do catálogo: avaliação, velocidade, integridade, ruído,
     // luminosidade, paralelismo e contagem (a visualização não pede quantidade).
     final pontosConfig = campoFormulario('Pontos');
@@ -410,15 +416,18 @@ void main() {
         await preencherCampo(tester, campos.at(indice), valor);
       }
     }
-    // Ruído e contagem nos dois estados; contagem Grau C (IN 35).
-    await escolherNoDropdown(tester, dropdownComRotulo('Estado').at(0), 'Repouso e Operação');
-    await escolherNoDropdown(tester, dropdownComRotulo('Estado').at(1), 'Repouso e Operação');
-    await escolherNoDropdown(tester, dropdownComRotulo('Classificação (Repouso)'), 'Grau C');
-    await escolherNoDropdown(tester, dropdownComRotulo('Classificação (Operação)'), 'Grau C');
+    // Contagem nos dois estados (e o ruído, na Pesagem); Grau C na Pesagem e Grau A na Amostragem.
+    final estados = dropdownComRotulo('Estado');
+    expect(estados, findsNWidgets(ehAmostragem ? 1 : 2));
+    for (var indice = 0; indice < (ehAmostragem ? 1 : 2); indice++) {
+      await escolherNoDropdown(tester, estados.at(indice), 'Repouso e Operação');
+    }
+    await escolherNoDropdown(tester, dropdownComRotulo('Classificação (Repouso)'), classeContagem);
+    await escolherNoDropdown(tester, dropdownComRotulo('Classificação (Operação)'), classeContagem);
     await capturar(
       tester,
       'elaboracao_oito_ensaios',
-      'Elaboração da Pesagem com os oito ensaios, Grau C e o filtro HEPA H14',
+      'Elaboração da $rotuloTipo com os oito ensaios, $classeContagem e o filtro HEPA H14',
     );
 
     await tocar(tester, find.text('Concluir Elaboração'));
@@ -451,12 +460,12 @@ void main() {
       salas.single['configEnsaios'] as Map,
     );
     expect(configEnsaios['nivelRuido']['pontos'].toString(), '5');
-    expect(configEnsaios['nivelRuido']['estado'], 'ambos');
-    expect(configEnsaios['velocidadeFluxo']['mediaEsperada'].toString(), '0,45');
+    expect(configEnsaios['nivelRuido']['estado'], ehAmostragem ? 'unico' : 'ambos');
+    expect(configEnsaios['velocidadeFluxo'].containsKey('mediaEsperada'), isFalse);
     expect(configEnsaios['velocidadeFluxo']['dimensoesFiltro'], '610x610');
-    expect(configEnsaios['contagemParticulas']['classe_operacao'], 'Grau C');
+    expect(configEnsaios['contagemParticulas']['classe_operacao'], classeContagem);
     anotar(
-      'Projeto $projetoId pronto para campo com a Pesagem, oito ensaios, Grau C e o filtro HEPA H14',
+      'Projeto $projetoId pronto para campo com a $rotuloTipo, oito ensaios, $classeContagem e o filtro HEPA H14',
     );
 
     await tocar(tester, find.text('Utilização do Relatório'));
@@ -521,26 +530,22 @@ void main() {
     await selecionarConforme(tester);
     await concluirEnsaio(tester, 3);
 
-    // Ruído: 5 pontos em repouso e 5 em operação, limite 85 dB.
-    await abrirEnsaio(tester, 'Nível de Ruído (0/10)');
-    await escolherNoDropdown(
-      tester,
-      dropdownComRotulo('Estado da medição'),
-      'Repouso',
-    );
-    for (var ponto = 1; ponto <= 5; ponto++) {
-      await preencherCampo(tester, campoPorRotulo('Ponto $ponto (dB)'), '60');
-    }
-    await escolherNoDropdown(
-      tester,
-      dropdownComRotulo('Estado da medição'),
-      'Operação',
-    );
-    for (var ponto = 1; ponto <= 5; ponto++) {
-      await preencherCampo(tester, campoPorRotulo('Ponto $ponto (dB)'), '62');
+    // Ruído, limite 85 dB: na Pesagem 5 pontos em repouso e 5 em operação; na Amostragem uma série de 5.
+    await abrirEnsaio(tester, 'Nível de Ruído (0/$pontosRuido)');
+    if (ehAmostragem) {
+      expect(dropdownComRotulo('Estado da medição'), findsNothing);
+      for (var ponto = 1; ponto <= 5; ponto++) {
+        await preencherCampo(tester, campoPorRotulo('Ponto $ponto (dB)'), '60');
+      }
+    } else {
+      // Repouso e Operação aparecem juntos na tela.
+      for (var ponto = 1; ponto <= 5; ponto++) {
+        await preencherCampo(tester, campoPorRotulo('Repouso — Ponto $ponto (dB)'), '60');
+        await preencherCampo(tester, campoPorRotulo('Operação — Ponto $ponto (dB)'), '62');
+      }
     }
     await selecionarConforme(tester);
-    await concluirEnsaio(tester, 13);
+    await concluirEnsaio(tester, 3 + pontosRuido);
 
     // Luminosidade: cinco pontos, todos acima de 500 lux.
     await abrirEnsaio(tester, 'Luminosidade (0/5)');
@@ -548,7 +553,7 @@ void main() {
       await preencherCampo(tester, campoPorRotulo('Ponto $ponto (lux)'), '520');
     }
     await selecionarConforme(tester);
-    await concluirEnsaio(tester, 18);
+    await concluirEnsaio(tester, 8 + pontosRuido);
 
     // Paralelismo: L 1000 mm e X 100 mm resultam em 5,71°, abaixo de 14°.
     await abrirEnsaio(tester, 'Paralelismo do Fluxo de Ar (0/4)');
@@ -566,7 +571,7 @@ void main() {
     }
     await anexarFoto(tester);
     await selecionarConforme(tester);
-    await concluirEnsaio(tester, 22);
+    await concluirEnsaio(tester, 12 + pontosRuido);
 
     // Visualização: as duas verificações conforme e tempo de dissipação de 30 s.
     await abrirEnsaio(tester, 'Visualização do Fluxo de Ar (0/1)');
@@ -583,25 +588,16 @@ void main() {
     );
     await anexarFoto(tester);
     await selecionarConforme(tester);
-    await concluirEnsaio(tester, 23);
+    await concluirEnsaio(tester, 13 + pontosRuido);
 
-    // Contagem Grau C: repouso e operação, com foto de evidência em cada estado.
+    // Contagem: repouso e operação dentro da classe escolhida, com foto de evidência em cada estado.
+    final (contagemRepouso, contagemOperacao) = ehAmostragem ? ('3000', '3200') : ('100000', '120000');
     await abrirEnsaio(tester, 'Contagem de Partículas (0/2)');
-    await escolherNoDropdown(
-      tester,
-      dropdownComRotulo('Estado da medição'),
-      'Repouso',
-    );
-    await preencherCampo(tester, campoPorRotulo('Ponto 1 — 0,5µm'), '100000');
-    await preencherCampo(tester, campoPorRotulo('5µm'), '5');
+    await preencherCampo(tester, campoPorRotulo('Repouso — Ponto 1 — 0,5µm'), contagemRepouso);
+    await preencherCampo(tester, campoPorRotulo('Repouso — 5µm'), '5');
+    await preencherCampo(tester, campoPorRotulo('Operação — Ponto 1 — 0,5µm'), contagemOperacao);
+    await preencherCampo(tester, campoPorRotulo('Operação — 5µm'), '6');
     await anexarFoto(tester);
-    await escolherNoDropdown(
-      tester,
-      dropdownComRotulo('Estado da medição'),
-      'Operação',
-    );
-    await preencherCampo(tester, campoPorRotulo('Ponto 1 — 0,5µm'), '120000');
-    await preencherCampo(tester, campoPorRotulo('5µm'), '6');
     await selecionarConforme(tester);
     await concluirEnsaio(tester, totalExigido);
     await aguardarStatus('emRevisao');
@@ -615,13 +611,15 @@ void main() {
           .toSet(),
       {'repouso', 'operacao'},
     );
-    expect(
-      pontosLeitura
-          .where((ponto) => ponto['ensaioTipo'] == 'nivelRuido')
-          .map((ponto) => ponto['estado'])
-          .toSet(),
-      {'repouso', 'operacao'},
-    );
+    final estadosRuido = pontosLeitura
+        .where((ponto) => ponto['ensaioTipo'] == 'nivelRuido')
+        .map((ponto) => ponto['estado'])
+        .toSet();
+    if (ehAmostragem) {
+      expect(estadosRuido.intersection({'repouso', 'operacao'}), isEmpty);
+    } else {
+      expect(estadosRuido, {'repouso', 'operacao'});
+    }
     final tiposComFoto = {
       'paralelismoFluxo',
       'visualizacaoFluxo',
@@ -638,7 +636,7 @@ void main() {
     );
     expect(await db.getResultadosEnsaioPorProjeto(projetoId), hasLength(8));
     anotar(
-      'Campo concluído: $totalExigido pontos, dois estados de Ruído e Contagem, fotos persistidas',
+      'Campo concluído: $totalExigido pontos, estados de Ruído e Contagem conforme o tipo, fotos persistidas',
     );
 
     await tocar(tester, find.byIcon(Icons.arrow_back));
@@ -654,7 +652,7 @@ void main() {
     await waitFor(tester, find.text('Revisão dos Resultados'));
     await tester.enterText(
       find.widgetWithText(TextField, 'Observações da revisão'),
-      'Revisão dos oito ensaios da Pesagem confirmada.',
+      'Revisão dos oito ensaios da $rotuloTipo confirmada.',
     );
     await tocar(tester, find.text('Continuar para aprovação'));
     await waitFor(tester, find.text('Aprovar relatório?'));
@@ -687,7 +685,7 @@ void main() {
       await capturar(
         tester,
         'FALHA_emissao',
-        'Emissão da Pesagem: $mensagem',
+        'Emissão da $rotuloTipo: $mensagem',
         resultado: 'FALHA',
       );
       fail(mensagem);
@@ -695,7 +693,7 @@ void main() {
     await capturar(
       tester,
       'relatorio_emitido',
-      'DOCX da Pesagem gerado e e-mail enviado',
+      'DOCX da $rotuloTipo gerado e e-mail enviado',
     );
 
     await waitFor(tester, find.text('Relatório pronto'));
@@ -725,7 +723,7 @@ void main() {
     expect((projetoServidor['pontosLeitura'] as List), hasLength(totalExigido));
     expect((projetoServidor['resultadosEnsaios'] as List), hasLength(8));
     anotar(
-      'Firestore contém o projeto da Pesagem aprovado, $totalExigido pontos e oito resultados',
+      'Firestore contém o projeto da $rotuloTipo aprovado, $totalExigido pontos e oito resultados',
     );
 
     QueryDocumentSnapshot<Map<String, dynamic>>? envio;
@@ -782,18 +780,20 @@ void main() {
     }
 
     // Valores calculados e medidos em cada anexo.
-    for (final esperado in const [
+    for (final esperado in [
       '0,46', // velocidade média (anexo 2)
       '0,3721', // área do filtro 610x610 mm (anexo 2)
       '616,2', // vazão em m³/h (anexo 2)
       '0,006', // concentração (anexo 3)
       '5,71', // ângulo de paralelismo (anexo 6)
-      '100.000', // média de 0,5 µm em repouso (anexo 7)
-      '120.000', // média de 0,5 µm em operação (anexo 7)
+      ...(ehAmostragem ? const ['3.000', '3.200'] : const ['100.000', '120.000']), // 0,5 µm (anexo 7)
       'Glicerina',
       'Unidirecional',
       'Conforme',
       '30 segundos',
+      ...(ehAmostragem
+          ? const ['Cabine de Amostragem', 'Valor do Limite Superior de Confiança']
+          : const ['Cabine de Pesagem', 'Média Encontrada']),
     ]) {
       expect(texto, contains(esperado), reason: 'DOCX sem valor "$esperado"');
     }
@@ -803,15 +803,15 @@ void main() {
       areaTeste,
       nomeSistemaTeste,
       'HEPA H14',
-      'Grau C (Repouso)',
-      'Grau C (Operação)',
+      '$classeContagem (Repouso)',
+      '$classeContagem (Operação)',
       tags['Manômetro']!,
       tags['Contador de Partículas']!,
     ]) {
       expect(texto, contains(esperado), reason: 'DOCX sem "$esperado"');
     }
-    // Cabeçalho com o código sequencial: CNPJ (só dígitos) + data e hora de criação.
-    expect(texto, contains('11222333000181-'));
+    // Cabeçalho com o código do relatório no padrão CCR-MMMAA-NNN.
+    expect(RegExp(r'CCR-[A-Z]{3}\d{2}-\d{3}').hasMatch(texto), isTrue, reason: 'DOCX sem código CCR');
     expect(
       RegExp(r'\{[A-ZÀ-Ú0-9_ .#/-]+\}').hasMatch(texto),
       isFalse,
@@ -828,7 +828,7 @@ void main() {
       reason: 'Evidências não publicadas no Firebase Storage (upload negado)',
     );
     anotar(
-      'DOCX da Pesagem contém os anexos, instrumentos, equipamento, valores e sem placeholders',
+      'DOCX da $rotuloTipo contém os anexos, instrumentos, equipamento, valores e sem placeholders',
     );
   }, skip: semCredenciais);
 }

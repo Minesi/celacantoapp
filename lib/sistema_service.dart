@@ -53,4 +53,28 @@ class SistemaService {
     await _dbHelper.insertSistema(sistemaComId.toMap());
     return sistemaComId;
   }
+
+  /// Exclui uma identificação que nenhum relatório usa. Retorna a mensagem de bloqueio quando ela está
+  /// em uso (local ou na nuvem) ou quando não há conexão para conferir; `null` se excluída.
+  Future<String?> excluirSistema(SistemaModel sistema) async {
+    if (await _dbHelper.contarProjetosDoSistema(sistema.id) > 0) {
+      return 'A identificação "${sistema.nome}" é usada em relatório(s) e não pode ser excluída.';
+    }
+    try {
+      final emUso = await _firestore
+          .collection(FirestoreColecoes.projetos)
+          .where('sistemaId', isEqualTo: sistema.id)
+          .limit(1)
+          .get();
+      if (emUso.docs.isNotEmpty) {
+        return 'A identificação "${sistema.nome}" é usada em relatório(s) e não pode ser excluída.';
+      }
+      await _firestore.collection(FirestoreColecoes.sistemas).doc(sistema.id).delete();
+    } catch (e) {
+      debugPrint('SistemaService: falha ao excluir ${sistema.id}: $e');
+      return 'Não foi possível excluir agora. Verifique a conexão e tente de novo.';
+    }
+    await _dbHelper.deleteSistema(sistema.id);
+    return null;
+  }
 }

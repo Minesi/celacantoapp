@@ -7,6 +7,22 @@ import 'firestore_colecoes.dart';
 import 'instrumento_model.dart';
 
 class InstrumentoService {
+  // TAG DE TESTE TEMPORÁRIA — REMOVER: aceita em qualquer tipo de ferramenta e nunca vence.
+  static const String tagDeTeste = 'CEL-321';
+
+  static bool ehTagDeTeste(String tag) => InstrumentoModel.normalizarTag(tag) == tagDeTeste;
+
+  static InstrumentoModel _instrumentoDeTeste(String tipo, String dominio) => InstrumentoModel(
+        id: 'TESTE-$tagDeTeste',
+        tipo: tipo,
+        tag: tagDeTeste,
+        numeroSerie: 'TESTE',
+        numeroCertificado: 'TESTE',
+        validade: '12/2099',
+        estaValido: true,
+        dominioEmpresa: dominio,
+      );
+
   final DatabaseHelper _dbHelper = DatabaseHelper();
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
@@ -96,13 +112,15 @@ class InstrumentoService {
     required String dominioPadrao,
     String tipoPadrao = '',
   }) async {
-    final tagFormatada = tag.trim().toUpperCase();
+    final tagFormatada = InstrumentoModel.normalizarTag(tag);
+    if (ehTagDeTeste(tagFormatada)) return _instrumentoDeTeste(tipoPadrao, dominioPadrao);
 
     try {
       final db = await _dbHelper.database;
+      // TAGs importadas ou cadastradas antes da normalização podem estar em minúsculas.
       final localRes = await db.query(
         'instrumentos',
-        where: 'tag = ? AND dominio_empresa = ?',
+        where: 'UPPER(TRIM(tag)) = ? AND dominio_empresa = ?',
         whereArgs: [tagFormatada, dominioPadrao],
         limit: 1,
       );
@@ -119,13 +137,21 @@ class InstrumentoService {
         );
       }
 
-      final nuvemRes = await _firestore.collection(FirestoreColecoes.instrumentos).where('tag', isEqualTo: tagFormatada).get();
+      final colecao = _firestore.collection(FirestoreColecoes.instrumentos);
+      final nuvemRes = await colecao.where('tag', isEqualTo: tagFormatada).get();
 
       for (final doc in nuvemRes.docs) {
         final dados = doc.data();
         if (dados['dominio_empresa']?.toString() == dominioPadrao) {
           return InstrumentoModel.fromFirestore(dados, doc.id);
         }
+      }
+
+      // A consulta acima é sensível a maiúsculas/minúsculas; compara as TAGs do domínio sem essa distinção.
+      final doDominio = await colecao.where('dominio_empresa', isEqualTo: dominioPadrao).get();
+      for (final doc in doDominio.docs) {
+        final instrumento = InstrumentoModel.fromFirestore(doc.data(), doc.id);
+        if (InstrumentoModel.normalizarTag(instrumento.tag) == tagFormatada) return instrumento;
       }
     } catch (e) {
       debugPrint("InstrumentoService: erro na busca por TAG: $e");
