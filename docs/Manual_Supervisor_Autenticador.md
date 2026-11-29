@@ -4,7 +4,7 @@ Este manual explica como o **supervisor** ou **admin** instala e configura o aut
 
 ## 1. Pré-requisitos
 
-- Conta no app Celacanto com perfil **supervisor** ou **admin**. O admin também libera o técnico, mas só funciona se ele mesmo configurar o autenticador em **Perfil** (seção 3). Sem essa configuração, o código dele não é aceito.
+- Conta no app Celacanto com perfil **supervisor** ou **admin**. O admin também libera o técnico, mas só funciona se ele mesmo configurar o autenticador em **Configuração do Autenticador** (seção 3). Sem essa configuração, o código dele não é aceito.
 - Celular com o **Google Authenticator** ou o **Microsoft Authenticator**.
 - Internet no momento da configuração.
 - Data e hora do celular em **modo automático**. Horário errado faz o código ser recusado.
@@ -20,7 +20,7 @@ Este manual explica como o **supervisor** ou **admin** instala e configura o aut
 Use um aparelho com o app Celacanto aberto para mostrar o QR code e o celular com o autenticador para lê-lo. Pode ser o mesmo celular, usando a chave manual do passo 5.
 
 1. No Celacanto, faça login com sua conta de supervisor/admin.
-2. No menu inicial, toque em **Perfil**.
+2. No menu inicial, toque em **Configuração do Autenticador** (visível só para supervisor/admin).
 3. No cartão **Autenticador de liberação**, toque em **Configurar**.
 4. Aparece um QR code. No autenticador, toque em **+** → **Ler código QR** e leia o QR do Celacanto.
 5. Se não puder ler o QR (por exemplo, usando um único celular), toque em copiar ao lado da chave e, no autenticador, escolha **Inserir chave de configuração**. Cole a chave.
@@ -36,7 +36,7 @@ Use um aparelho com o app Celacanto aberto para mostrar o QR code e o celular co
 
 Permite liberar o técnico quando ele estiver **sem internet** em campo. A configuração exige internet.
 
-1. Em **Perfil**, no cartão **Autorização offline assinada**, toque em **Configurar**.
+1. Em **Configuração do Autenticador**, no cartão **Autorização offline assinada**, toque em **Configurar**.
 2. Crie um **PIN de 6 a 32 caracteres**, confirme-o e toque em **Continuar**.
 3. Ao aparecer **"Autorização offline configurada."**, o cartão fica verde com **Chave configurada neste dispositivo**.
 
@@ -68,7 +68,7 @@ Regras do código:
 
 1. O técnico escreve a justificativa e toca em **Sem internet**.
 2. O app do técnico mostra uma **solicitação** (texto longo). Ele copia e envia ao supervisor por WhatsApp, SMS, etc.
-3. No celular do supervisor, vá em **Perfil → Assinar solicitação**.
+3. No celular do supervisor, vá em **Configuração do Autenticador → Assinar solicitação**.
 4. Digite o **PIN** de autorização offline.
 5. Cole a solicitação recebida e toque em **Assinar**.
 6. Copie o **token assinado** que aparece e envie ao técnico.
@@ -93,7 +93,7 @@ Toda liberação fica registrada com o nome do supervisor, o projeto, a ferramen
 | Problema | Causa provável | O que fazer |
 |---|---|---|
 | "Código incorreto" ao configurar | Horário do celular errado ou código expirado | Ative data/hora automáticas e digite o código atual |
-| "Código inválido ou expirado" ao liberar | Código antigo, já usado ou de outro domínio; ou o admin/supervisor ainda não configurou o autenticador | Use o código novo que aparece no autenticador; confirme a configuração em Perfil |
+| "Código inválido ou expirado" ao liberar | Código antigo, já usado ou de outro domínio; ou o admin/supervisor ainda não configurou o autenticador | Use o código novo que aparece no autenticador; confirme a configuração em Configuração do Autenticador |
 | "Muitas tentativas" | Várias tentativas erradas | Aguarde alguns minutos |
 | "Sem conexão para validar o código" | Técnico sem internet | Usar a assinatura offline (seção 6) |
 | "Solicitação inválida ou expirada" | Passaram mais de 5 minutos | O técnico gera nova solicitação |

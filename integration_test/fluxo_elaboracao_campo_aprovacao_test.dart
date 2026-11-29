@@ -290,21 +290,20 @@ void main() {
     final botaoEnsaio = find.text('Integridade de Filtros (0/2)');
     expect(botaoEnsaio, findsOneWidget);
 
-    await tocar(tester, find.text('Finalizar Relatório (requer supervisor)'));
+    await tocar(tester, find.text('Finalizar Relatório'));
     await waitFor(tester, find.text('Testes Pendentes'));
-    expect(find.text('Justificativa do técnico'), findsOneWidget);
-    expect(find.text('Código do autenticador'), findsOneWidget);
-    expect(find.text('Sem internet'), findsOneWidget);
-    await capturar(tester, 'campo_liberacao_pendentes', 'Finalizar com pendências exige liberação (TOTP/offline); cancelado');
+    expect(find.text('Código do autenticador'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    await capturar(tester, 'campo_liberacao_pendentes', 'Admin finaliza com pendências só confirmando (sem código); cancelado');
     await tocar(tester, find.text('Cancelar'));
 
     await tocar(tester, botaoEnsaio);
     await waitFor(tester, find.text('Concluir Ensaio'));
     await tester.enterText(find.widgetWithText(TextField, 'Filtro 1 (H14)'), '0.005');
-    await tocar(tester, find.text('Encerrar Incompleto (requer supervisor)'));
+    await tocar(tester, find.text('Encerrar Incompleto'));
     await waitFor(tester, find.text('Teste Incompleto'));
-    expect(find.text('Código do autenticador'), findsOneWidget);
-    anotar('Encerramento incompleto exige liberação do supervisor; cancelado');
+    expect(find.text('Código do autenticador'), findsNothing);
+    anotar('Encerramento incompleto pelo admin pede só confirmação; cancelado');
     await tocar(tester, find.text('Cancelar'));
 
     await tester.enterText(find.widgetWithText(TextField, 'Filtro 2 (H14)'), '0.008');
@@ -338,8 +337,23 @@ void main() {
     await tocar(tester, find.text('Projetos Realizados'));
     await waitFor(tester, find.widgetWithText(TextField, 'Área'));
     await tester.enterText(find.widgetWithText(TextField, 'Área'), areaTeste);
-    await waitFor(tester, find.byIcon(Icons.task_alt));
-    await tocar(tester, find.byIcon(Icons.task_alt));
+
+    // 1ª instância: elaborador aprova (admin faz as duas). Sem envio/download até a 2ª aprovação.
+    await waitFor(tester, find.byTooltip('Revisar e aprovar (elaborador)'));
+    expect(find.byTooltip('Baixar / enviar relatório'), findsNothing);
+    await tocar(tester, find.byTooltip('Revisar e aprovar (elaborador)'));
+    await waitFor(tester, find.text('Revisão dos Resultados'));
+    await tocar(tester, find.text('Continuar para aprovação'));
+    await waitFor(tester, find.text('Aprovar como elaborador?'));
+    await tocar(tester, find.text('Aprovar'));
+    await waitFor(tester, find.text('Relatório aprovado pelo elaborador. Aguardando aprovação do supervisor.'));
+    expect((await projetoDoTeste())['status'], 'aprovadoElaborador');
+    expect(find.byTooltip('Baixar / enviar relatório'), findsNothing);
+    anotar('Elaborador aprovou; envio/download ainda bloqueados');
+
+    // 2ª instância: supervisor.
+    await waitFor(tester, find.byTooltip('Revisar e aprovar (supervisor)'));
+    await tocar(tester, find.byTooltip('Revisar e aprovar (supervisor)'));
     await waitFor(tester, find.text('Revisão dos Resultados'));
     expect(find.textContaining('Principal: 0.005'), findsOneWidget);
 
@@ -358,25 +372,24 @@ void main() {
     await capturar(tester, 'emissao_conclusao', 'Conclusão "Cumpre" antes da emissão');
     await tocar(tester, find.text('Emitir relatório'));
 
-    const sucesso = 'Relatório aprovado, gerado e enviado por e-mail com sucesso!';
+    const sucesso = 'Relatório aprovado e gerado. Envio e download liberados.';
     bool ehFalha(String t) =>
-        t.startsWith('Relatório aprovado e gerado. O e-mail não foi enviado') ||
         t.startsWith('Relatório aprovado, mas a geração falhou') ||
         t.startsWith('Falha ao aprovar/gerar relatório');
     final resultadoEmissao = find.byWidgetPredicate((w) => w is Text && w.data != null && (w.data == sucesso || ehFalha(w.data!)));
     await waitFor(tester, resultadoEmissao, timeout: const Duration(seconds: 330));
     final mensagem = tester.widget<Text>(resultadoEmissao.first).data!;
     if (mensagem != sucesso) {
-      await capturar(tester, 'FALHA_emissao', 'Emissão/e-mail: $mensagem', resultado: 'FALHA');
+      await capturar(tester, 'FALHA_emissao', 'Emissão: $mensagem', resultado: 'FALHA');
       fail(mensagem);
     }
-    await capturar(tester, 'relatorio_emitido', 'Relatório Fluxo Laminar aprovado, gerado e enviado por e-mail');
+    await capturar(tester, 'relatorio_emitido', 'Relatório Fluxo Laminar aprovado (2 instâncias) e gerado');
 
     await waitFor(tester, find.text('Relatório pronto'));
     expect(find.text('Abrir'), findsOneWidget);
     expect(find.text('Imprimir'), findsOneWidget);
-    expect(find.text('Reenviar e-mail'), findsOneWidget);
-    await tocar(tester, find.text('Fechar'));
+    await tocar(tester, find.text('Enviar e-mail'));
+    await waitFor(tester, find.text('Relatório enviado por e-mail com sucesso.'), timeout: const Duration(seconds: 200));
 
     final projetoAprovado = await projetoDoTeste();
     expect(projetoAprovado['status'], 'aprovado');
@@ -461,8 +474,8 @@ void main() {
 
     // --- REGENERAÇÃO ---
     final modificadoAntes = arquivo.lastModifiedSync();
-    await waitFor(tester, find.byTooltip('Gerar relatório novamente'));
-    await tocar(tester, find.byTooltip('Gerar relatório novamente'));
+    await waitFor(tester, find.byTooltip('Baixar / enviar relatório'));
+    await tocar(tester, find.byTooltip('Baixar / enviar relatório'));
     await waitFor(tester, find.text('Relatório regenerado com sucesso!'), timeout: const Duration(seconds: 150));
     await waitFor(tester, find.text('Relatório pronto'));
     await tocar(tester, find.text('Fechar'));

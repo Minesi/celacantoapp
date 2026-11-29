@@ -55,6 +55,12 @@ class TextosModeloRelatorio {
         return 'Capela de Exaustão';
       case EnsaioModel.tipoPesagem:
         return 'Cabine de Pesagem';
+      case EnsaioModel.tipoNitrogenio:
+        return 'Sistema de Tratamento e Distribuição de Nitrogênio';
+      case EnsaioModel.tipoArComprimido:
+        return 'Sistema de Tratamento e Distribuição de Ar Comprimido';
+      case EnsaioModel.tipoArClimatizado:
+        return 'Avaliação da Qualidade do Ar Climatizado';
       default:
         return tipoProjeto;
     }
@@ -432,5 +438,49 @@ class TextosModeloRelatorio {
       proposta: 'Verificar a ausência de vazamento relevante ao desempenho da limpeza da instalação.',
       criterioAceitacao: 'Vazamento ≤ 0,01% da concentração gerada a montante.',
     ),
+    TipoEnsaio.particulasViaveis: TextoEnsaioModelo(
+      nome: 'Contagem de Partículas Viáveis',
+      proposta: 'Verificar a contagem de bactérias e fungos em cada ponto de amostragem do nitrogênio.',
+      criterioAceitacao: _criterioAnalises,
+    ),
+    TipoEnsaio.gasesNitrogenio: TextoEnsaioModelo(
+      nome: 'Oxigênio, Monóxido de Carbono, Dióxido de Carbono, Pureza de Nitrogênio, Cor e Odor',
+      proposta: 'Verificar a composição, a cor e o odor do nitrogênio em cada ponto de amostragem.',
+      criterioAceitacao: _criterioAnalises,
+    ),
+    TipoEnsaio.teorOleo: TextoEnsaioModelo(
+      nome: 'Verificação do Teor de Óleo',
+      proposta: 'Verificar o teor de óleo do ar comprimido em cada ponto de amostragem (ISO 8573-2:2018).',
+      criterioAceitacao: _criterioAnalises,
+    ),
+    TipoEnsaio.contaminantesGasosos: TextoEnsaioModelo(
+      nome: 'Contaminantes Gasosos',
+      proposta: 'Verificar os contaminantes gasosos do ar comprimido em cada ponto de amostragem (ISO 8573-6:2003).',
+      criterioAceitacao: _criterioAnalises,
+    ),
+    TipoEnsaio.microbiologiaAr: TextoEnsaioModelo(
+      nome: 'Contagem de Fungos, Bactérias e Relação I/E',
+      proposta: 'Determinar fungos, bactérias mesófilas, fungos patogênicos e a relação I/E do ar interior '
+          '(ABNT NBR 17037:2023).',
+      criterioAceitacao: _criterioAnalises,
+    ),
+    TipoEnsaio.dioxidoCarbono: TextoEnsaioModelo(
+      nome: 'Concentração de Dióxido de Carbono',
+      proposta: 'Determinar a concentração de CO₂ do ar interior (ABNT NBR 17037:2023).',
+      criterioAceitacao: _criterioAnalises,
+    ),
+    TipoEnsaio.parametrosFisicosAr: TextoEnsaioModelo(
+      nome: 'Temperatura, Umidade e Velocidade do Ar',
+      proposta: 'Determinar a temperatura, a umidade relativa e a velocidade do ar interior (ABNT NBR 17037:2023).',
+      criterioAceitacao: _criterioAnalises,
+    ),
+    TipoEnsaio.materialParticulado: TextoEnsaioModelo(
+      nome: 'Material Particulado (PM10 e PM2,5)',
+      proposta: 'Determinar a concentração de PM10 e PM2,5 do ar interior (ABNT NBR 17037:2023).',
+      criterioAceitacao: _criterioAnalises,
+    ),
   };
+
+  static const String _criterioAnalises =
+      'Cada parâmetro deve atender ao critério definido na elaboração (parâmetros informativos não têm critério).';
 }

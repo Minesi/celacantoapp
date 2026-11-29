@@ -4,6 +4,7 @@
 import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'app_theme.dart';
 import 'auth_service.dart';
 import 'database_helper.dart';
 import 'empresa_service.dart';
@@ -542,16 +543,12 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.grey[50],
       appBar: AppBar(
         title: Text(
           _projetoSelecionado == null
               ? 'Utilização do Relatório'
               : 'Execução em Campo',
         ),
-        backgroundColor: Colors.blue,
-        foregroundColor: Colors.white,
-        elevation: 0,
         leading: _projetoSelecionado == null
             ? null
             : IconButton(
@@ -602,7 +599,7 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
           child: RefreshIndicator(
             onRefresh: _carregarProjetos,
             child: ListView.builder(
-              padding: const EdgeInsets.all(16),
+              padding: Tela.paddingConteudo(context, larguraMaxima: 1000, vertical: 16),
               itemCount: filtrados.length,
               itemBuilder: (context, index) {
                 final projeto = filtrados[index];
@@ -762,7 +759,7 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
                     : 'Conferir ferramentas',
                 style: const TextStyle(color: Colors.white),
               ),
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.blue),
+              style: ElevatedButton.styleFrom(backgroundColor: AppCores.azul),
             ),
           ],
         ),
@@ -784,14 +781,11 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
           ? await solicitarJustificativaUsoPrivilegiado(
               context: context,
               titulo: 'Testes Pendentes',
-              mensagem: '$resumo\n\nComo Supervisor/Admin você pode finalizar sem código do autenticador, '
-                  'mas a liberação fica registrada. Informe o motivo:',
+              mensagem: '$resumo\n\nDeseja finalizar o relatório mesmo assim? A liberação ficará registrada no histórico.',
               usuarioUid: FirebaseAuth.instance.currentUser?.uid ?? '',
               usuarioNome: widget.nomeLogado.isEmpty ? widget.emailLogado : widget.nomeLogado,
               usuarioEmail: widget.emailLogado,
               justificativa: contexto,
-              rotuloMotivo: 'Motivo da finalização',
-              dicaMotivo: 'Descreva por que o relatório segue com testes pendentes',
               rotuloConfirmar: 'Finalizar',
             )
           : await solicitarLiberacaoSupervisor(
@@ -840,6 +834,7 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
     final (realizados, exigidos) = _contagemTestes;
     final finalizado =
         _statusAtual == StatusRelatorio.emRevisao ||
+        _statusAtual == StatusRelatorio.aprovadoElaborador ||
         _statusAtual == StatusRelatorio.aprovado;
     return Card(
       color: Colors.blue[50],
@@ -868,7 +863,7 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
                 onPressed: _finalizarRelatorio,
                 icon: const Icon(Icons.send_outlined, color: Colors.white),
                 label: Text(
-                  realizados >= exigidos
+                  realizados >= exigidos || _usuarioPrivilegiado
                       ? 'Finalizar Relatório'
                       : 'Finalizar Relatório (requer supervisor)',
                   style: const TextStyle(
@@ -876,7 +871,7 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.blue),
+                style: ElevatedButton.styleFrom(backgroundColor: AppCores.azul),
               ),
           ],
         ),
@@ -980,7 +975,7 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
       padding: const EdgeInsets.only(top: 8, bottom: 8),
       child: Row(
         children: [
-          const Icon(Icons.hvac_outlined, color: Colors.blue),
+          const Icon(Icons.hvac_outlined, color: AppCores.azul),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -994,7 +989,7 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
 
     if (!_ferramentasRelatorioCompletas) {
       return ListView(
-        padding: const EdgeInsets.all(16),
+        padding: Tela.paddingConteudo(context, larguraMaxima: 1000, vertical: 16),
         children: [
           _buildResumoFerramentas(),
           const Text(
@@ -1006,7 +1001,7 @@ class _CampoRelatorioPageState extends State<CampoRelatorioPage> {
     }
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: Tela.paddingConteudo(context, larguraMaxima: 1000, vertical: 16),
       children: [
         _buildResumoFerramentas(),
         _buildAcompanhante(),
@@ -1195,8 +1190,7 @@ class _FerramentasRelatorioPageState extends State<_FerramentasRelatorioPage> {
               context: context,
               titulo: titulo,
               mensagem:
-                  '$mensagemBase\n\nComo Supervisor/Admin você pode usá-la sem código do autenticador, '
-                  'mas o uso fica registrado. Informe o motivo:',
+                  '$mensagemBase\n\nDeseja confirmar o uso desta ferramenta? O uso ficará registrado no histórico.',
               usuarioUid: FirebaseAuth.instance.currentUser?.uid ?? '',
               usuarioNome: widget.nomeUsuario.isEmpty ? widget.tecnicoEmail : widget.nomeUsuario,
               usuarioEmail: widget.tecnicoEmail,
@@ -1242,11 +1236,9 @@ class _FerramentasRelatorioPageState extends State<_FerramentasRelatorioPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Ferramentas do relatório'),
-        backgroundColor: Colors.blue,
-        foregroundColor: Colors.white,
       ),
       body: ListView(
-        padding: const EdgeInsets.all(24),
+        padding: Tela.paddingConteudo(context, larguraMaxima: 900),
         children: [
           const Text(
             'Vincule cada ferramenta uma única vez antes de iniciar as salas.',
@@ -1333,7 +1325,7 @@ class _FerramentasRelatorioPageState extends State<_FerramentasRelatorioPage> {
               style: TextStyle(color: Colors.white),
             ),
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.blue,
+              backgroundColor: AppCores.azul,
               padding: const EdgeInsets.symmetric(vertical: 14),
             ),
           ),

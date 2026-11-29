@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'app_theme.dart';
 
 import 'calculos_pesagem.dart';
 import 'captura_ocr_page.dart';
@@ -16,6 +17,7 @@ import 'instrumento_model.dart';
 import 'integridade_pesagem_form.dart';
 import 'limite_observacoes.dart';
 import 'rascunho_ensaio.dart';
+import 'regras_analises.dart';
 import 'regras_pesagem.dart';
 import 'resultado_ensaio_model.dart';
 import 'sala_model.dart';
@@ -75,7 +77,7 @@ class ExecucaoEnsaioPage extends StatefulWidget {
   final List<String> dimensoesPorPonto;
   final EnviadorEvidencia? enviarEvidencia;
 
-  /// Admin/Supervisor liberam o encerramento incompleto sem código do autenticador (só o motivo).
+  /// Admin/Supervisor liberam o encerramento incompleto sem código do autenticador (só confirmam).
   final bool usuarioPrivilegiado;
   final String usuarioUid;
   final String nomeUsuario;
@@ -119,8 +121,12 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
   late TextEditingController _vazaoCriterioController;
   bool? _conforme;
   // Teste registrado sem julgamento de conformidade: grava conforme = null e dados.informativo.
-  // Já vem marcado quando o elaborador escreveu "Informativo" no critério.
-  late bool _informativo = criterioEhInformativo(widget.sala.configEnsaios[widget.ensaio.tipo.name]?['criterio']);
+  // Já vem marcado quando o elaborador escreveu "Informativo" no critério (ou, nas análises, em todos os parâmetros).
+  late bool _informativo = criterioEhInformativo(widget.sala.configEnsaios[widget.ensaio.tipo.name]?['criterio']) ||
+      (RegrasAnalises.ehAnalise(widget.ensaio.tipo) && RegrasAnalises.todosInformativos(widget.sala, widget.ensaio.tipo));
+  // Análises (Nitrogênio, Ar Comprimido e Ar Climatizado): parâmetro e ponto de amostragem de cada campo.
+  late final List<CelulaAnalise> _celulasAnalise =
+      RegrasAnalises.ehAnalise(widget.ensaio.tipo) ? RegrasAnalises.celulas(widget.sala, widget.ensaio.tipo) : const [];
   // Estados escolhidos na elaboração (Contagem e Ruído); demais ensaios usam um único estado.
   late final List<String> _estadosContagem = EstadosMedicao.daSala(widget.sala, widget.ensaio.tipo);
   late String _estadoContagem = _estadosContagem.first;
@@ -303,6 +309,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
   bool get _ehTemperaturaUmidade => widget.ensaio.tipo == TipoEnsaio.temperaturaUmidade;
   bool get _ehInducao => widget.ensaio.tipo == TipoEnsaio.inducaoContaminacao;
   bool get _ehRecuperacao => widget.ensaio.tipo == TipoEnsaio.recuperacaoParticulas;
+  bool get _ehAnalise => RegrasAnalises.ehAnalise(widget.ensaio.tipo);
 
   /// Ensaios com dois valores por ponto (gravados em valor05um e valor5um).
   bool get _temValorSecundario => _ehContagemParticulas || _ehTemperaturaUmidade || _ehInducao;
@@ -352,7 +359,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
   bool get _ehParalelismoPesagem => _temCamposDeCabine && widget.ensaio.tipo == TipoEnsaio.paralelismoFluxo;
   bool get _ehPesagemComCamposProprios => _ehVisualizacaoPesagem || _ehParalelismoPesagem;
   bool get _usaLeituraPorCamera =>
-      widget.ensaio.tipo != TipoEnsaio.paralelismoFluxo && !_resultadoTextual;
+      widget.ensaio.tipo != TipoEnsaio.paralelismoFluxo && !_resultadoTextual && !_ehAnalise;
 
   @override
   void initState() {
@@ -569,7 +576,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
         child: TextField(
           controller: principais[i],
           textInputAction: TextInputAction.next,
-          keyboardType: _resultadoTextual
+          keyboardType: _resultadoTextual || _ehAnalise
               ? TextInputType.text
               : TextInputType.numberWithOptions(decimal: true, signed: _permiteValorNegativo),
           onChanged: (_) => _origemLeituras[_chaveLeitura(estado, false, i)] = 'manual',
@@ -586,11 +593,44 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
                 ? 'Use valor negativo se o fluxo estiver invertido'
                 : _resultadoTextual
                     ? 'Ex.: Conforme / Não conforme'
-                    : null,
+                    : i < _celulasAnalise.length
+                        ? 'Critério: ${_celulasAnalise[i].parametro.textoCriterio}'
+                        : null,
           ),
         ),
       );
     });
+  }
+
+  /// Ar Climatizado: Relação I/E calculada (fungos do ponto ÷ fungos do ponto externo), atualizada ao digitar.
+  Widget _relacoesIE() {
+    final pontos = RegrasAnalises.pontos(widget.sala);
+    final ie = RegrasAnalises.parametros(widget.sala, widget.ensaio.tipo)
+        .where((p) => p.chave == RegrasAnalises.chaveRelacaoIE)
+        .firstOrNull;
+    if (ie == null) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: Listenable.merge(_controllersPrincipais),
+      builder: (_, _) {
+        final relacoes = RegrasAnalises.relacoesIE(
+            widget.sala, widget.ensaio.tipo, [for (final c in _controllersPrincipais) c.text]);
+        return Padding(
+          padding: const EdgeInsets.only(top: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${ie.nome} — calculada (critério ${ie.textoCriterio})',
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+              if (!pontos.any((p) => p.externo))
+                const Text('Cadastre o ponto externo na elaboração para calcular a relação.',
+                    style: TextStyle(color: Colors.red)),
+              for (final MapEntry(key: indice, value: valor) in relacoes.entries)
+                Text('${pontos[indice].ponto}: ${valor == null ? '-' : valor.toStringAsFixed(2).replaceAll('.', ',')}'),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   Widget _botaoCamera(int indice, {bool secundario = false, String? estado}) => IconButton(
@@ -678,6 +718,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: DropdownButtonFormField<bool?>(
+              isExpanded: true,
               initialValue: _verificacoesVisualizacao[i],
               decoration: InputDecoration(
                 labelText: _rotulosVerificacoes[i],
@@ -758,6 +799,17 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
   }
 
   ResultadoValidacaoEnsaio _validarPontos() {
+    if (_ehAnalise) {
+      final valores = [for (final controller in _controllersPrincipais) controller.text];
+      return ResultadoValidacaoEnsaio(
+        erros: [
+          for (final (i, valor) in valores.indexed)
+            if (valor.trim().isEmpty) '${_rotuloDoIndice(i)}: informe o resultado.',
+          ...RegrasAnalises.errosDosValores(widget.sala, widget.ensaio.tipo, valores),
+        ],
+        conforme: RegrasAnalises.conformeDoEnsaio(widget.sala, widget.ensaio.tipo, valores),
+      );
+    }
     final resultado = _validarPontosPadrao();
     if (_ehRecuperacao) {
       final tempo = RegrasPesagem.numero(_tempoRecuperacaoController.text);
@@ -838,7 +890,11 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
     final dados = <String, dynamic>{
       'criterio': _ehVelocidadeComCriterio
           ? _criterioVelocidade.descricao
-          : widget.sala.configEnsaios[widget.ensaio.tipo.name]?['criterio'] ?? '',
+          : _ehAnalise
+              ? RegrasAnalises.parametros(widget.sala, widget.ensaio.tipo)
+                  .map((p) => '${p.nome}: ${p.textoCriterio}')
+                  .join('; ')
+              : widget.sala.configEnsaios[widget.ensaio.tipo.name]?['criterio'] ?? '',
       'frequencia': _frequenciaController.text.trim(),
       'concentracao': _concentracaoController.text.trim(),
       'vazaoCriterio': _vazaoCriterioController.text.trim(),
@@ -1046,14 +1102,11 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
         ? await solicitarJustificativaUsoPrivilegiado(
             context: context,
             titulo: 'Teste Incompleto',
-            mensagem: '$resumo\n\nComo Supervisor/Admin você pode encerrar sem código do autenticador, '
-                'mas a liberação fica registrada. Informe o motivo:',
+            mensagem: '$resumo\n\nDeseja encerrar o teste incompleto? A liberação ficará registrada no histórico.',
             usuarioUid: widget.usuarioUid,
             usuarioNome: widget.nomeUsuario.isEmpty ? widget.tecnicoEmail : widget.nomeUsuario,
             usuarioEmail: widget.tecnicoEmail,
             justificativa: contexto,
-            rotuloMotivo: 'Motivo do encerramento',
-            dicaMotivo: 'Descreva por que o teste será encerrado incompleto',
             rotuloConfirmar: 'Encerrar',
           )
         : await solicitarLiberacaoSupervisor(
@@ -1100,11 +1153,9 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text('${widget.sala.nome} — ${widget.ensaio.nome}'),
-        backgroundColor: Colors.blue,
-        foregroundColor: Colors.white,
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+        padding: Tela.paddingConteudo(context, larguraMaxima: 960),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1151,6 +1202,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
             }),
             const SizedBox(height: 20),
             DropdownButtonFormField<String?>(
+              isExpanded: true,
               initialValue: _informativo ? 'informativo' : _conforme == null ? null : (_conforme! ? 'conforme' : 'nao_conforme'),
               decoration: const InputDecoration(labelText: 'Conformidade'),
               items: const [
@@ -1240,6 +1292,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
               ]
             else
               ..._camposDeLeitura(_estadoContagem),
+            if (_ehAnalise) _relacoesIE(),
             if (_exigeFotoEvidencia) ...[
               const SizedBox(height: 20),
               OutlinedButton.icon(
@@ -1257,7 +1310,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
             const SizedBox(height: 28),
             ElevatedButton(
               onPressed: _salvando || _enviandoFoto ? null : _concluirEnsaio,
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.blue, padding: const EdgeInsets.symmetric(vertical: 16)),
+              style: ElevatedButton.styleFrom(backgroundColor: AppCores.azul, padding: const EdgeInsets.symmetric(vertical: 16)),
               child: const Text('Concluir Ensaio', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
             ),
             const SizedBox(height: 12),
@@ -1265,7 +1318,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
               onPressed: _salvando || _enviandoFoto ? null : _encerrarIncompleto,
               style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
               child: Text(widget.usuarioPrivilegiado
-                  ? 'Encerrar Incompleto (registra o motivo)'
+                  ? 'Encerrar Incompleto'
                   : 'Encerrar Incompleto (requer supervisor)'),
             ),
           ],

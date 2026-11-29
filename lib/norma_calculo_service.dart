@@ -6,6 +6,7 @@
 import 'criterios_contagem.dart';
 import 'ensaio_model.dart';
 import 'filtro_model.dart';
+import 'regras_analises.dart';
 import 'sala_model.dart';
 
 class FaixaPontosContagem {
@@ -67,6 +68,7 @@ class NormaCalculoService {
     final minimoUm = sala.totalFiltros > 0 ? sala.totalFiltros : 1;
     final configuracao = sala.configEnsaios[tipo.name] ?? const <String, dynamic>{};
     final pontosConfigurados = int.tryParse(configuracao['pontos']?.toString() ?? '') ?? 0;
+    if (RegrasAnalises.ehAnalise(tipo)) return RegrasAnalises.celulas(sala, tipo).length;
     switch (tipo) {
       case TipoEnsaio.recuperacaoParticulas:
       case TipoEnsaio.quedaEnergia:
@@ -131,6 +133,7 @@ class NormaCalculoService {
       return const ['Inicial', 'Gerada', 'Final'];
     }
     if (tipo == TipoEnsaio.inducaoContaminacao) return const ['Penetração no lado limpo (%)'];
+    if (RegrasAnalises.ehAnalise(tipo)) return [for (final celula in RegrasAnalises.celulas(sala, tipo)) celula.rotulo];
     final pares = paresDePressao(sala);
     if ((tipo == TipoEnsaio.pressao || tipo == TipoEnsaio.visualizacaoFluxo) && pares.isNotEmpty) {
       return [for (final par in pares) '${sala.nome} → ${par['menor'] ?? '-'}'];

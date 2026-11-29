@@ -9,6 +9,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'firebase_options.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'app_theme.dart';
 import 'auth_service.dart';
 import 'database_helper.dart';
 import 'database_recovery_page.dart';
@@ -98,14 +99,7 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Ocrion Relatórios',
-      theme: ThemeData(
-        primarySwatch: Colors.blue,
-        inputDecorationTheme: InputDecorationTheme(
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-          filled: true,
-          fillColor: Colors.grey[100],
-        ),
-      ),
+      theme: AppTheme.claro,
       home: erroBancoLocal == null
           ? PaginaInicial(capturadorFoto: capturadorFoto)
           : DatabaseRecoveryPage(
@@ -330,13 +324,23 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
+    final larga = MediaQuery.sizeOf(context).width >= 900;
     return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24.0),
-            child: Form(
+      body: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (larga) const Expanded(child: _PainelMarcaLogin()),
+          Expanded(
+            child: SafeArea(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24.0),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 440),
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(32, 36, 32, 28),
+                        child: Form(
               key: _formKey,
               autovalidateMode: AutovalidateMode.onUserInteraction,
               child: Column(
@@ -420,7 +424,7 @@ class _LoginPageState extends State<LoginPage> {
                         child: const Text(
                           'Esqueceu a senha?',
                           style: TextStyle(
-                            color: Colors.blue,
+                            color: AppCores.azul,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -431,8 +435,6 @@ class _LoginPageState extends State<LoginPage> {
                       onPressed: _submitLogin,
                       style: ElevatedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 16),
-                        backgroundColor: Colors.blue,
-                        foregroundColor: Colors.white,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),
@@ -479,8 +481,6 @@ class _LoginPageState extends State<LoginPage> {
                       onPressed: _submitRecuperacao,
                       style: ElevatedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 16),
-                        backgroundColor: Colors.blue,
-                        foregroundColor: Colors.white,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),
@@ -512,8 +512,50 @@ class _LoginPageState extends State<LoginPage> {
                 ],
               ),
             ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Painel lateral com a marca, exibido no login em telas largas (computador/tablet deitado).
+class _PainelMarcaLogin extends StatelessWidget {
+  const _PainelMarcaLogin();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppCores.azulEscuro, AppCores.azul, AppCores.verde],
         ),
+      ),
+      padding: const EdgeInsets.all(48),
+      child: const Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.assignment_turned_in_outlined, color: Colors.white, size: 64),
+          SizedBox(height: 24),
+          Text(
+            'Relatórios de qualificação',
+            style: TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.bold, height: 1.15),
+          ),
+          SizedBox(height: 16),
+          Text(
+            'Elaboração, execução em campo, revisão e aprovação em um só lugar — no computador, tablet ou celular.',
+            style: TextStyle(color: Colors.white70, fontSize: 17, height: 1.4),
+          ),
+        ],
       ),
     );
   }

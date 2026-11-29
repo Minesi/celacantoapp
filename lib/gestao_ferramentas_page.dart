@@ -2,6 +2,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'app_theme.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:csv/csv.dart';
 import 'package:excel/excel.dart' as excel_pkg;
@@ -418,17 +419,13 @@ class _GestaoFerramentasPageState extends State<GestaoFerramentasPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.grey[100],
       appBar: AppBar(
         title: const Text('Gestão de Ativos & Ferramental'),
-        backgroundColor: Colors.blue[800],
-        foregroundColor: Colors.white,
-        elevation: 0,
       ),
       body: _carregando
           ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(
-              padding: const EdgeInsets.all(24.0),
+              padding: Tela.paddingConteudo(context),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -454,7 +451,7 @@ class _GestaoFerramentasPageState extends State<GestaoFerramentasPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Atualização em Massa via Planilha', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.blue[900])),
+            Text('Atualização em Massa via Planilha', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppCores.azulEscuro)),
             const SizedBox(height: 8),
             const Text(
               'Exporte os ativos atuais, edite os dados no Excel e importe novamente para atualizar tudo de uma vez.',
@@ -474,7 +471,7 @@ class _GestaoFerramentasPageState extends State<GestaoFerramentasPage> {
                 Expanded(
                   child: ElevatedButton.icon(
                     onPressed: _importarPlanilha,
-                    style: ElevatedButton.styleFrom(backgroundColor: Colors.blue[800], foregroundColor: Colors.white),
+                    style: ElevatedButton.styleFrom(backgroundColor: AppCores.azul, foregroundColor: Colors.white),
                     icon: const Icon(Icons.file_upload),
                     label: const Text('Importar Planilha'),
                   ),
@@ -499,7 +496,7 @@ class _GestaoFerramentasPageState extends State<GestaoFerramentasPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Cadastrar Nova Ferramenta Padrão', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.blue[900])),
+              Text('Cadastrar Nova Ferramenta Padrão', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppCores.azulEscuro)),
               const SizedBox(height: 16),
               TextFormField(
                 controller: _tipoController,
@@ -556,9 +553,10 @@ class _GestaoFerramentasPageState extends State<GestaoFerramentasPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Renovação de Calibração / Certificado', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.blue[900])),
+              Text('Renovação de Calibração / Certificado', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppCores.azulEscuro)),
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 initialValue: _tagSelecionadaParaAtualizar,
                 hint: const Text('Selecione a TAG do equipamento'),
                 decoration: const InputDecoration(border: OutlineInputBorder(), prefixIcon: Icon(Icons.tag)),
@@ -582,7 +580,7 @@ class _GestaoFerramentasPageState extends State<GestaoFerramentasPage> {
               const SizedBox(height: 20),
               ElevatedButton(
                 onPressed: _atualizarCertificado,
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.blue[800], foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14)),
+                style: ElevatedButton.styleFrom(backgroundColor: AppCores.azul, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14)),
                 child: const Center(child: Text('Atualizar Dados de Calibração', style: TextStyle(fontWeight: FontWeight.bold))),
               ),
             ],
@@ -641,7 +639,7 @@ class _GestaoFerramentasPageState extends State<GestaoFerramentasPage> {
                   return Card(
                     margin: const EdgeInsets.symmetric(vertical: 4),
                     child: ListTile(
-                      leading: CircleAvatar(backgroundColor: Colors.blue[50], child: Icon(Icons.handyman, color: Colors.blue[800])),
+                      leading: CircleAvatar(backgroundColor: Colors.blue[50], child: Icon(Icons.handyman, color: AppCores.azul)),
                       title: Text('${f.tag} — ${f.tipo}', style: const TextStyle(fontWeight: FontWeight.bold)),
                       subtitle: Text('Série: ${f.numeroSerie} | Certificado: ${f.numeroCertificado}\nValidade: ${f.validade}${valida ? '' : ' (VENCIDA)'}', style: const TextStyle(fontSize: 12)),
                       trailing: Tooltip(

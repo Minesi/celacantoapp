@@ -1,5 +1,6 @@
 // Condições dos modelos do cliente (.docx): quais testes/anexos aparecem e a numeração dos anexos visíveis.
 const { criteriosDoEstado, estadosDoEnsaio, rotuloEstado } = require("./criterios_contagem");
+const analises = require("./regras_analises");
 
 // Ordem dos anexos do modelo Fluxo Laminar; anexos sem ensaio no app ficam sempre ocultos.
 const ANEXOS_MODELO = [
@@ -33,6 +34,15 @@ const FERRAMENTAS_POR_ENSAIO = Object.freeze({
   perdaCargaFiltros: ["Manômetro"],
   pressao: ["Manômetro"],
   estanqueidade: ["Balômetro"],
+  // Espelho de EnsaioModel.catalogoPadrao (Ar Climatizado: provisório até a cliente confirmar).
+  particulasViaveis: ["Amostrador de Ar"],
+  gasesNitrogenio: ["Cromatógrafo Gasoso"],
+  teorOleo: ["Cromatógrafo Gasoso"],
+  contaminantesGasosos: ["Cromatógrafo Gasoso"],
+  microbiologiaAr: ["Amostrador de Ar"],
+  dioxidoCarbono: ["Analisador de CO2"],
+  parametrosFisicosAr: ["Termohigrômetro", "Termo-Anemômetro"],
+  materialParticulado: [],
 });
 
 function condicoesDeEnsaios(projeto) {
@@ -351,7 +361,81 @@ function placeholdersDeResultados({ pontosLeitura = [], resultadosEnsaios = [], 
     ...saida,
     ...placeholdersPesagem({ pontosLeitura: pontos, resultadosEnsaios: resultados, salas }),
     ...placeholdersDosNovosModelos({ pontosLeitura: pontos, resultadosEnsaios: resultados, salas }),
+    ...placeholdersDasAnalises({ pontosLeitura: pontos, resultadosEnsaios: resultados, salas }),
   };
+}
+
+// Nitrogênio, Ar Comprimido e Ar Climatizado: uma linha por ponto de amostragem × parâmetro em cada anexo
+// ({#linhas_<SUFIXO>}, ponto e amostra mesclados), critérios do quadro de testes ({criterios_<SUFIXO>}),
+// tabela dos pontos ({#pontosAmostragem}) e avaliação de cada ponto ({#conclusaoPontos}).
+function placeholdersDasAnalises({ pontosLeitura = [], resultadosEnsaios = [], salas = [] } = {}) {
+  const sala = (salas || [])[0] || {};
+  const pontosDaSala = analises.pontosDeAmostragem(sala);
+  const tiposDeAnalise = Object.entries(ENSAIO_POR_SUFIXO).filter(([, tipo]) => analises.ehAnalise(tipo));
+  const resultados = listaNormalizada(resultadosEnsaios);
+  const datas = resultados.filter((r) => r && analises.ehAnalise(r.ensaioTipo) && r.dataHora)
+    .map((r) => (typeof r.dataHora.toDate === "function" ? r.dataHora.toDate() : new Date(r.dataHora)))
+    .filter((data) => !Number.isNaN(data.getTime()))
+    .sort((a, b) => a - b);
+  const dataAmostragem = datas.length ? dataDoRegistro(datas[0].toISOString()) : "-";
+  const saida = { "DATA AMOSTRAGEM": dataAmostragem };
+  saida.pontosAmostragem = pontosDaSala.map((ponto) => ({
+    ponto: ponto.ponto || "-",
+    amostra: ponto.amostra || "-",
+    data: dataAmostragem,
+    tipo: ponto.externo ? "Externo (referência)" : "Interno",
+  }));
+  // Pior avaliação de cada ponto entre todos os ensaios (Reprovado > Aprovado > Informativo).
+  const avaliacoes = pontosDaSala.map(() => new Set());
+  const conformidade = (ok) => (ok === true ? "Conforme" : ok === false ? "Não conforme" : "Informativo");
+
+  for (const [sufixo, tipo] of tiposDeAnalise) {
+    const parametros = analises.parametrosDoEnsaio(sala, tipo);
+    saida[`criterios_${sufixo}`] = parametros.map((parametro) => `${parametro.nome}: ${analises.textoDoCriterio(parametro)}`)
+      .join("\n") || "-";
+    const leituras = listaNormalizada(pontosLeitura).filter((ponto) => ponto && ponto.ensaioTipo === tipo).sort(porNumeroDoPonto);
+    const valorDe = (indice) => valorPrimarioDoPonto(leituras.find((ponto) => Number(ponto.numeroPonto) === indice + 1));
+    const celulas = analises.celulasDoEnsaio(sala, tipo).map((celula, indice) => ({ ...celula, valor: valorDe(indice) }));
+    const ie = parametros.find((parametro) => parametro.chave === analises.CHAVE_RELACAO_IE);
+    const externo = pontosDaSala.findIndex((ponto) => ponto.externo);
+    const fungosDe = (indicePonto) => (celulas.find((celula) => celula.indicePonto === indicePonto
+      && celula.parametro.chave === analises.CHAVE_FUNGOS) || {}).valor;
+    const linhas = [];
+    pontosDaSala.forEach((ponto, indicePonto) => {
+      for (const parametro of parametros) {
+        let valor;
+        if (parametro === ie) {
+          if (ponto.externo) continue;
+          const relacao = externo < 0 ? null : analises.relacaoIE(fungosDe(indicePonto), fungosDe(externo));
+          valor = relacao === null ? "" : relacao.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        } else {
+          const celula = celulas.find((item) => item.indicePonto === indicePonto && item.parametro.chave === parametro.chave);
+          if (!celula) continue;
+          valor = celula.valor;
+        }
+        const ok = analises.conformeDoParametro(parametro, valor);
+        if (valor) avaliacoes[indicePonto].add(ok === false ? "Reprovado" : ok === true ? "Aprovado" : "Informativo");
+        linhas.push({
+          grupo: indicePonto,
+          ponto: ponto.ponto || "-",
+          amostra: ponto.amostra || "-",
+          parametro: parametro.nome,
+          unidade: parametro.unidade || "-",
+          criterio: analises.textoDoCriterio(parametro),
+          resultado: valor ? valorMedido({ valor05um: valor }) : "-",
+          conformidade: valor ? conformidade(ok) : "-",
+        });
+      }
+    });
+    saida[`linhas_${sufixo}`] = comMesclagem(linhas, (linha) => linha.grupo, ["ponto", "amostra"]);
+  }
+
+  saida.conclusaoPontos = pontosDaSala.map((ponto, indice) => ({
+    amostra: ponto.amostra || "-",
+    ponto: ponto.ponto || "-",
+    avaliacao: ["Reprovado", "Aprovado", "Informativo"].find((avaliacao) => avaliacoes[indice].has(avaliacao)) || "-",
+  }));
+  return saida;
 }
 
 // Campos do modelo de Pesagem; os do Fluxo Laminar continuam em placeholdersDeResultados.
@@ -784,6 +868,14 @@ const ENSAIO_POR_SUFIXO = Object.freeze({
   PRESSAO: 'pressao',
   TEMPERATURA: 'temperaturaUmidade',
   RECUPERACAO: 'recuperacaoParticulas',
+  VIAVEIS: 'particulasViaveis',
+  GASES: 'gasesNitrogenio',
+  OLEO: 'teorOleo',
+  CONTAMINANTES: 'contaminantesGasosos',
+  MICROBIOLOGIA: 'microbiologiaAr',
+  CO2: 'dioxidoCarbono',
+  CONFORTO: 'parametrosFisicosAr',
+  PARTICULADO: 'materialParticulado',
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -798,7 +890,9 @@ function templateIdParaProjeto(tipoProjeto) {
   if (tipoNormalizado.includes("biológica") || tipoNormalizado.includes("biologica") || tipoNormalizado.includes("csb")) return "csb";
   if (tipoNormalizado.includes("capela")) return "capela";
   if (tipoNormalizado.includes("hvac")) return "hvac";
-  if (tipoNormalizado.includes("ar comprimido")) return "modelo_ar_comprimido";
+  if (tipoNormalizado.includes("nitrog")) return "nitrogenio";
+  if (tipoNormalizado.includes("ar comprimido")) return "ar_comprimido";
+  if (tipoNormalizado.includes("climatizado")) return "ar_climatizado";
   return "modelo_teste";
 }
 
@@ -810,6 +904,9 @@ const ARQUIVOS_DE_TEMPLATE = Object.freeze({
   csb: "cabine_de_seguranca_biologica.docx",
   capela: "capela_de_exausto.docx",
   hvac: "salas_limpas_areas_produtivas.docx",
+  nitrogenio: "nitrogenio.docx",
+  ar_comprimido: "ar_comprimido.docx",
+  ar_climatizado: "ar_climatizado.docx",
 });
 
 // Ordem dos anexos de cada modelo do cliente (condições {#ens_*} e numeração {anexo_*}).
@@ -819,6 +916,10 @@ const ORDENS_DE_ANEXOS = Object.freeze({
     "inducao", "calibracao", "assinaturas", "conclusao"],
   hvac: ["vazao", "perdaCarga", "integridade", "pressao", "visualizacao", "temperaturaUmidade", "contagem",
     "recuperacao", "calibracao", "assinaturas", "conclusao"],
+  nitrogenio: ["particulasViaveis", "gasesNitrogenio", "calibracao", "assinaturas", "conclusao"],
+  ar_comprimido: ["teorOleo", "contaminantesGasosos", "calibracao", "assinaturas", "conclusao"],
+  ar_climatizado: ["microbiologiaAr", "dioxidoCarbono", "parametrosFisicosAr", "materialParticulado", "calibracao",
+    "assinaturas", "conclusao"],
 });
 
 function condicoesDoModelo(templateId, projeto = {}) {
@@ -1021,6 +1122,14 @@ const ENSAIO_POR_ANEXO = Object.freeze({
   pressao: "pressao",
   temperaturaUmidade: "temperaturaUmidade",
   recuperacao: "recuperacaoParticulas",
+  particulasViaveis: "particulasViaveis",
+  gasesNitrogenio: "gasesNitrogenio",
+  teorOleo: "teorOleo",
+  contaminantesGasosos: "contaminantesGasosos",
+  microbiologiaAr: "microbiologiaAr",
+  dioxidoCarbono: "dioxidoCarbono",
+  parametrosFisicosAr: "parametrosFisicosAr",
+  materialParticulado: "materialParticulado",
 });
 
 // Quebra o texto em até 5 linhas de ~100 caracteres (por palavra); o excedente vai para a última.

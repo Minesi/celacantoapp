@@ -66,6 +66,29 @@ class ResumosTestes {
           '“Em repouso” e “Em operação”.',
       TipoEnsaio.recuperacaoParticulas: 'Verificar o tempo de recuperação de cada sala',
     },
+    EnsaioModel.tipoNitrogenio: {
+      TipoEnsaio.particulasViaveis: 'Verificar se a Contagem de Partículas Viáveis do ponto de medição está de acordo '
+          'com a classificação de limpeza de cada ambiente/zona limpa especificada em projeto.',
+      TipoEnsaio.gasesNitrogenio: 'Verificar a concentração de oxigênio, monóxido de carbono e dióxido de carbono, a '
+          'pureza, a cor e o odor do nitrogênio em cada ponto de amostragem.',
+    },
+    EnsaioModel.tipoArComprimido: {
+      TipoEnsaio.teorOleo: 'Verificar a capacidade do Sistema de Geração e Distribuição de Ar Comprimido em manter o '
+          'teor de óleo de acordo com os valores especificados.',
+      TipoEnsaio.contaminantesGasosos: 'Garantir que o ar comprimido esteja livre de contaminantes gasosos que possam '
+          'comprometer a qualidade, segurança e eficiência do processo.',
+    },
+    EnsaioModel.tipoArClimatizado: {
+      TipoEnsaio.microbiologiaAr: 'Determinar a contagem de fungos e bactérias no ar de ambientes climatizados, a '
+          'relação entre o ar interior e o exterior (I/E) e a presença de fungos patogênicos e/ou toxigênicos, '
+          'verificando o atendimento à ABNT NBR 17037:2023.',
+      TipoEnsaio.dioxidoCarbono: 'Determinar a concentração de dióxido de carbono (CO₂) do ar interior, indicador do '
+          'grau de renovação de ar do ambiente, verificando o atendimento à ABNT NBR 17037:2023.',
+      TipoEnsaio.parametrosFisicosAr: 'Determinar a temperatura, a umidade relativa e a velocidade do ar interior, '
+          'parâmetros ligados ao conforto ambiental, verificando o atendimento à ABNT NBR 17037:2023.',
+      TipoEnsaio.materialParticulado: 'Determinar a concentração de material particulado (PM10 e PM2,5) no ar '
+          'interior, verificando o atendimento à ABNT NBR 17037:2023.',
+    },
   };
 
   /// Chave do catálogo para o resumo de um teste dentro de um tipo de projeto.

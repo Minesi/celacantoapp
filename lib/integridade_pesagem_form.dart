@@ -60,6 +60,7 @@ class _IntegridadePesagemFormState extends State<IntegridadePesagemForm> {
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: DropdownButtonFormField<bool?>(
+              isExpanded: true,
               initialValue: parcial[entrada.key] as bool?,
               decoration: InputDecoration(labelText: entrada.value),
               items: const [
@@ -105,6 +106,7 @@ class _IntegridadePesagemFormState extends State<IntegridadePesagemForm> {
         if (acoes.isNotEmpty) ...[
           const SizedBox(height: 12),
           DropdownButtonFormField<bool?>(
+            isExpanded: true,
             initialValue: widget.valor['novoEnsaioConforme'] as bool?,
             decoration: const InputDecoration(labelText: 'Novo ensaio após ações corretivas'),
             items: const [

@@ -26,11 +26,23 @@ class RelatorioService {
     }
     if (tipoNormalizado.contains('capela')) return 'capela';
     if (tipoNormalizado.contains('hvac')) return 'hvac';
-    if (tipoNormalizado.contains('ar comprimido')) return 'modelo_ar_comprimido';
+    if (tipoNormalizado.contains('nitrog')) return 'nitrogenio';
+    if (tipoNormalizado.contains('ar comprimido')) return 'ar_comprimido';
+    if (tipoNormalizado.contains('climatizado')) return 'ar_climatizado';
     return 'modelo_teste';
   }
 
-  static const Set<String> templatesDoCliente = {'fluxo_laminar', 'pesagem', 'amostragem', 'csb', 'capela', 'hvac'};
+  static const Set<String> templatesDoCliente = {
+    'fluxo_laminar',
+    'pesagem',
+    'amostragem',
+    'csb',
+    'capela',
+    'hvac',
+    'nitrogenio',
+    'ar_comprimido',
+    'ar_climatizado',
+  };
 
   /// Tipos emitidos pelo modelo Word do cliente; os demais usam o relatório montado pelo sistema.
   static bool usaTemplateCliente(String tipoProjeto) => templatesDoCliente.contains(templateIdParaProjeto(tipoProjeto));

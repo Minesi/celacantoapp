@@ -2,8 +2,10 @@
 import 'package:celacantoapp/editar_banco_dados_page.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'app_theme.dart';
 import 'auth_service.dart'; // Importante para reconhecer o PerfilUsuario
 import 'cadastro_page.dart';
+import 'configuracao_autenticador_page.dart';
 import 'campo_relatorio_page.dart';
 import 'database_helper.dart';
 import 'elaboracao_relatorio_page.dart';
@@ -50,283 +52,237 @@ class HomePage extends StatelessWidget {
     return perfil == PerfilUsuario.tecnico || perfil == PerfilUsuario.admin;
   }
 
+  List<_ItemMenu> _itensMenu(BuildContext context) {
+    void abrir(Widget pagina) => Navigator.push(context, MaterialPageRoute(builder: (_) => pagina));
+    return [
+      _ItemMenu(
+        label: 'Elaboração do Relatório',
+        descricao: 'Monte a estrutura do relatório antes do campo.',
+        icon: Icons.fact_check_outlined,
+        cor: const Color(0xFF0B5394),
+        habilitado: _temAcessoElaboracao,
+        bloqueio: 'Disponível para redator e admin.',
+        onTap: () => abrir(ElaboracaoRelatorioPage(emailLogado: emailUsuario)),
+      ),
+      _ItemMenu(
+        label: 'Utilização do Relatório',
+        descricao: 'Execute os ensaios em campo e registre as leituras.',
+        icon: Icons.edit_note_outlined,
+        cor: const Color(0xFF2E9E5B),
+        habilitado: _temAcessoTecnico,
+        bloqueio: 'Disponível para técnico e admin.',
+        onTap: () => abrir(CampoRelatorioPage(
+          emailLogado: emailUsuario,
+          perfilLogado: perfil,
+          nomeLogado: nomeUsuario,
+          capturadorFoto: capturadorFoto,
+        )),
+      ),
+      _ItemMenu(
+        label: 'Projetos Realizados',
+        descricao: 'Consulte, aprove e baixe os relatórios.',
+        icon: Icons.folder_copy_outlined,
+        cor: const Color(0xFF6A4FB3),
+        habilitado: true,
+        onTap: () => abrir(ProjetosRealizadosPage(emailLogado: emailUsuario, perfil: perfil)),
+      ),
+      _ItemMenu(
+        label: 'Gestão de Ferramentas',
+        descricao: 'Cadastre instrumentos e acompanhe as calibrações.',
+        icon: Icons.construction_outlined,
+        cor: const Color(0xFFE08A00),
+        habilitado: _temAcessoAvancado,
+        bloqueio: 'Disponível para supervisor e admin.',
+        onTap: () => abrir(GestaoFerramentasPage(emailLogado: emailUsuario)),
+      ),
+      // Configuração do Autenticador: visível apenas para Supervisor/Admin
+      if (_temAcessoAvancado)
+        _ItemMenu(
+          label: 'Configuração do Autenticador',
+          descricao: 'Autenticador de liberação e autorização offline.',
+          icon: Icons.verified_user_outlined,
+          cor: const Color(0xFF00897B),
+          habilitado: true,
+          onTap: () => abrir(ConfiguracaoAutenticadorPage(emailLogado: emailUsuario, nomeLogado: nomeUsuario)),
+        ),
+      _ItemMenu(
+        label: 'Perfil',
+        descricao: 'Seus dados e alteração de senha.',
+        icon: Icons.account_circle_outlined,
+        cor: const Color(0xFF546E7A),
+        habilitado: true,
+        onTap: () => abrir(PerfilPage(perfilLogado: perfil, emailLogado: emailUsuario)),
+      ),
+      _ItemMenu(
+        label: 'Cadastrar Novo Usuário',
+        descricao: 'Crie acessos para a equipe.',
+        icon: Icons.person_add_alt_1_outlined,
+        cor: const Color(0xFFC2185B),
+        habilitado: _temAcessoAvancado,
+        bloqueio: 'Disponível para supervisor e admin.',
+        onTap: () => abrir(CadastroPage(perfilLogado: perfil, emailLogado: emailUsuario, nomeLogado: nomeUsuario)),
+      ),
+      if (_ehAdmin)
+        _ItemMenu(
+          label: 'Editar Banco de dados',
+          descricao: 'Manutenção dos cadastros (admin).',
+          icon: Icons.storage_outlined,
+          cor: const Color(0xFF37474F),
+          habilitado: true,
+          onTap: () => abrir(EditarBancoDadosPage(perfilLogado: perfil, nomeLogado: nomeUsuario, emailLogado: emailUsuario)),
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
+    final margem = Tela.margem(context);
     return Scaffold(
-      backgroundColor: Colors.grey[50]!,
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // --- PARTE SUPERIOR: Logo (Esquerda) e Usuário (Direita) ---
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Image.asset('assets/images/celacanto_logo.png', height: 40),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        'Olá, $nomeUsuario',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildCabecalho(context),
+          const StatusSincronizacao(),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(margem, 24, margem, 24),
+              child: ConteudoResponsivo(
+                larguraMaxima: 1200,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('Menu principal', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 4),
+                    Text('Escolha uma função para começar.', style: TextStyle(color: Colors.blueGrey[600])),
+                    const SizedBox(height: 20),
+                    _GradeMenu(itens: _itensMenu(context)),
+                    if (_ehAdmin) ...[
+                      const SizedBox(height: 24),
+                      Theme(
+                        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                        child: ExpansionTile(
+                          tilePadding: const EdgeInsets.symmetric(horizontal: 8),
+                          leading: const Icon(Icons.build_circle_outlined),
+                          title: const Text('Diagnóstico (admin)'),
+                          childrenPadding: const EdgeInsets.only(top: 8),
+                          children: [
+                            _GradeMenu(itens: [
+                              _ItemMenu(
+                                label: 'Teste QR Code',
+                                descricao: 'Valida a leitura de etiquetas.',
+                                icon: Icons.qr_code_scanner_outlined,
+                                cor: const Color(0xFF455A64),
+                                habilitado: true,
+                                onTap: () => _abrirLeitorQrCode(context),
+                              ),
+                              _ItemMenu(
+                                label: 'Teste OCR',
+                                descricao: 'Valida a leitura de displays.',
+                                icon: Icons.document_scanner_outlined,
+                                cor: const Color(0xFF455A64),
+                                habilitado: true,
+                                onTap: () => _abrirLeitorOcr(context),
+                              ),
+                            ]),
+                          ],
                         ),
                       ),
-                      Text(
-                        'Acesso: ${perfil.name.toUpperCase()}',
-                        style: TextStyle(color: Colors.grey[600], fontSize: 12),
-                      ),
                     ],
-                  ),
-                ],
-              ),
-              const StatusSincronizacao(),
-
-              // --- CORPO CENTRALIZADO: Menu de Botões ---
-              Expanded(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 320),
-                    // Usando SingleChildScrollView para evitar estouro de tela (overflow) com os novos botões
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // Botão 1: Elaboração do Relatório (redator/admin monta a estrutura pré-campo)
-                          _buildMenuButton(
-                            label: 'Elaboração do Relatório',
-                            icon: Icons.fact_check_outlined,
-                            isEnable: _temAcessoElaboracao,
-                            bloqueio: 'Disponível para redator e admin.',
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => ElaboracaoRelatorioPage(
-                                    emailLogado: emailUsuario,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 12),
-
-                          // Botão 2: Utilização do Relatório (técnico/admin executam em campo)
-                          _buildMenuButton(
-                            label: 'Utilização do Relatório',
-                            icon: Icons.edit_note_outlined,
-                            isEnable: _temAcessoTecnico,
-                            bloqueio: 'Disponível para técnico e admin.',
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => CampoRelatorioPage(
-                                    emailLogado: emailUsuario,
-                                    perfilLogado: perfil,
-                                    nomeLogado: nomeUsuario,
-                                    capturadorFoto: capturadorFoto,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 12),
-
-                          // Botão 3: Projetos Realizados (consulta somente leitura, livre para todos os perfis)
-                          _buildMenuButton(
-                            label: 'Projetos Realizados',
-                            icon: Icons.folder_copy_outlined,
-                            isEnable: true,
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => ProjetosRealizadosPage(
-                                    emailLogado: emailUsuario,
-                                    perfil: perfil,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 12),
-
-                          // Botão: Gestão de Ferramentas (Restrito - Supervisor/Admin)
-                          _buildMenuButton(
-                            label: 'Gestão de Ferramentas',
-                            icon: Icons
-                                .construction_outlined, // Ícone seguindo o estilo outline dos demais
-                            isEnable:
-                                _temAcessoAvancado, // Segue a mesma trava de segurança restrita
-                            bloqueio: 'Disponível para supervisor e admin.',
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => GestaoFerramentasPage(
-                                    emailLogado: emailUsuario,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 12),
-
-                          // Botão: Perfil (Livre)
-                          _buildMenuButton(
-                            label: 'Perfil',
-                            icon: Icons.account_circle_outlined,
-                            isEnable: true,
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => PerfilPage(
-                                    perfilLogado: perfil,
-                                    emailLogado: emailUsuario,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 12),
-
-                          // Botão: Cadastrar novo usuário (Restrito)
-                          _buildMenuButton(
-                            label: 'Cadastrar Novo Usuário',
-                            icon: Icons.person_add_alt_1_outlined,
-                            isEnable: _temAcessoAvancado,
-                            bloqueio: 'Disponível para supervisor e admin.',
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => CadastroPage(
-                                    perfilLogado: perfil,
-                                    emailLogado: emailUsuario,
-                                    nomeLogado: nomeUsuario,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-
-                          // ==========================================================
-                          // NOVOS BOTÕES: Renderizados e acessados apenas se for ADMIN
-                          // ==========================================================
-                          if (_ehAdmin) ...[
-                            const SizedBox(height: 12),
-                            _buildMenuButton(
-                              label: 'Editar Banco de dados',
-                              icon: Icons.storage_outlined,
-                              isEnable:
-                                  true, // Sempre ativo para quem consegue ver (Admin)
-                              onPressed: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (context) => EditarBancoDadosPage(
-                                      perfilLogado: perfil,
-                                      nomeLogado: nomeUsuario,
-                                      emailLogado: emailUsuario,
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                            const SizedBox(height: 12),
-
-                            // Ferramentas de diagnóstico (admin), separadas das funções do dia a dia
-                            Theme(
-                              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-                              child: ExpansionTile(
-                                tilePadding: const EdgeInsets.symmetric(horizontal: 8),
-                                leading: const Icon(Icons.build_circle_outlined),
-                                title: const Text('Diagnóstico (admin)'),
-                                children: [
-                                  _buildMenuButton(
-                                    label: 'Teste QR Code',
-                                    icon: Icons.qr_code_scanner_outlined,
-                                    isEnable: true,
-                                    onPressed: () => _abrirLeitorQrCode(context),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  _buildMenuButton(
-                                    label: 'Teste OCR',
-                                    icon: Icons.document_scanner_outlined,
-                                    isEnable: true,
-                                    onPressed: () => _abrirLeitorOcr(context),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
+                  ],
                 ),
               ),
-
-              // --- PARTE INFERIOR: Versão do App ---
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    children: [
-                      FutureBuilder<PackageInfo>(
-                        future: PackageInfo.fromPlatform(),
-                        builder: (context, snapshot) => Text(
-                          snapshot.hasData ? 'v${snapshot.data!.version}' : '',
-                          style: TextStyle(
-                            color: Colors.grey[500],
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ),
-                      Tooltip(
-                        message: 'Sincronizar projetos pendentes',
-                        child: IconButton(
-                          tooltip: 'Sincronizar projetos pendentes',
-                          onPressed: () => _sincronizarProjetos(context),
-                          icon: const Icon(Icons.sync_outlined),
-                        ),
-                      ),
-                    ],
-                  ),
-                  TextButton.icon(
-                    onPressed: () async {
-                      await AuthService().sair();
-                      if (!context.mounted) return;
-                      Navigator.of(context).pushAndRemoveUntil(
-                        MaterialPageRoute(
-                          builder: (_) => LoginPage(capturadorFoto: capturadorFoto),
-                        ),
-                        (_) => false,
-                      );
-                    },
-                    icon: const Icon(
-                      Icons.exit_to_app,
-                      size: 16,
-                      color: Colors.red,
-                    ),
-                    label: const Text(
-                      'Sair',
-                      style: TextStyle(color: Colors.red),
-                    ),
-                  ),
-                ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: FutureBuilder<PackageInfo>(
+              future: PackageInfo.fromPlatform(),
+              builder: (context, snapshot) => Text(
+                snapshot.hasData ? 'Celacanto Relatórios · v${snapshot.data!.version}' : '',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.blueGrey[400], fontSize: 12),
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCabecalho(BuildContext context) {
+    final compacta = Tela.ehCompacta(context);
+    final margem = Tela.margem(context);
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(colors: [AppCores.azulEscuro, AppCores.azul]),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(margem, 14, margem - 8, 14),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+                child: Image.asset('assets/images/celacanto_logo.png', height: compacta ? 30 : 38),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Olá, $nomeUsuario',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                    ),
+                    const SizedBox(height: 2),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(20)),
+                      child: Text(
+                        'Acesso: ${perfil.name.toUpperCase()}',
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                tooltip: 'Sincronizar projetos pendentes',
+                onPressed: () => _sincronizarProjetos(context),
+                icon: const Icon(Icons.sync_outlined, color: Colors.white),
+              ),
+              compacta
+                  ? IconButton(
+                      tooltip: 'Sair',
+                      onPressed: () => _sair(context),
+                      icon: const Icon(Icons.logout, color: Colors.white),
+                    )
+                  : TextButton.icon(
+                      onPressed: () => _sair(context),
+                      icon: const Icon(Icons.logout, size: 18, color: Colors.white),
+                      label: const Text('Sair', style: TextStyle(color: Colors.white)),
+                    ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Future<void> _sair(BuildContext context) async {
+    await AuthService().sair();
+    if (!context.mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => LoginPage(capturadorFoto: capturadorFoto)),
+      (_) => false,
     );
   }
 
@@ -362,40 +318,6 @@ class HomePage extends StatelessWidget {
         ),
       );
     }
-  }
-
-  // Componente de botão reutilizável: sem permissão, o botão fica esmaecido e explica o motivo ao toque
-  Widget _buildMenuButton({
-    required String label,
-    required IconData icon,
-    required bool isEnable,
-    required VoidCallback? onPressed,
-    String? bloqueio,
-  }) {
-    return Builder(
-      builder: (context) => Opacity(
-        opacity: isEnable ? 1.0 : 0.45,
-        child: ElevatedButton.icon(
-          onPressed: isEnable
-              ? onPressed
-              : () {
-                  ScaffoldMessenger.of(context)
-                    ..hideCurrentSnackBar()
-                    ..showSnackBar(SnackBar(content: Text(bloqueio ?? 'Sem permissão para esta função.')));
-                },
-          icon: Icon(icon),
-          label: Text(label),
-          style: ElevatedButton.styleFrom(
-            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
-            alignment: Alignment.centerLeft,
-            elevation: isEnable ? 2 : 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 
   // --- FUNÇÃO ASSÍNCRONA DO QR CODE ---
@@ -469,6 +391,120 @@ class HomePage extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _ItemMenu {
+  final String label;
+  final String descricao;
+  final IconData icon;
+  final Color cor;
+  final bool habilitado;
+  final String? bloqueio;
+  final VoidCallback onTap;
+
+  const _ItemMenu({
+    required this.label,
+    required this.descricao,
+    required this.icon,
+    required this.cor,
+    required this.habilitado,
+    required this.onTap,
+    this.bloqueio,
+  });
+}
+
+/// Grade de atalhos: 1 coluna no celular, 2 no tablet e 3 no computador.
+class _GradeMenu extends StatelessWidget {
+  final List<_ItemMenu> itens;
+
+  const _GradeMenu({required this.itens});
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const espaco = 14.0;
+        final largura = constraints.maxWidth;
+        final colunas = largura >= 900 ? 3 : (largura >= 560 ? 2 : 1);
+        // Linhas com IntrinsicHeight: os cartões de uma mesma linha ficam com a mesma altura.
+        return Column(
+          children: [
+            for (var i = 0; i < itens.length; i += colunas) ...[
+              if (i > 0) const SizedBox(height: espaco),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var j = i; j < i + colunas; j++) ...[
+                      if (j > i) const SizedBox(width: espaco),
+                      Expanded(child: j < itens.length ? _CartaoMenu(item: itens[j]) : const SizedBox()),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _CartaoMenu extends StatelessWidget {
+  final _ItemMenu item;
+
+  const _CartaoMenu({required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    // Sem permissão, o cartão fica esmaecido e explica o motivo ao toque.
+    return Semantics(
+      button: true,
+      enabled: item.habilitado,
+      label: '${item.label}. ${item.descricao}',
+      excludeSemantics: true,
+      onTap: item.habilitado ? item.onTap : null,
+      child: Opacity(
+      opacity: item.habilitado ? 1 : 0.5,
+      child: Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: item.habilitado
+              ? item.onTap
+              : () => ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(SnackBar(content: Text(item.bloqueio ?? 'Sem permissão para esta função.'))),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Row(
+              children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(color: item.cor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+                  child: Icon(item.icon, color: item.cor),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(item.label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+                      const SizedBox(height: 4),
+                      Text(item.descricao, style: TextStyle(color: Colors.blueGrey[600], fontSize: 13)),
+                    ],
+                  ),
+                ),
+                Icon(item.habilitado ? Icons.chevron_right : Icons.lock_outline, color: Colors.blueGrey[300]),
+              ],
+            ),
+          ),
+        ),
+      ),
+      ),
     );
   }
 }

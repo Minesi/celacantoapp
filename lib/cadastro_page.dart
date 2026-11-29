@@ -1,5 +1,6 @@
 // lib/cadastro_page.dart
 import 'package:flutter/material.dart';
+import 'app_theme.dart';
 import 'auth_service.dart'; 
 import 'validadores.dart';
 
@@ -147,15 +148,11 @@ class _CadastroPageState extends State<CadastroPage> {
     }
 
     return Scaffold(
-      backgroundColor: Colors.white,
       appBar: AppBar(
         title: const Text('Cadastrar Novo Usuário'),
-        backgroundColor: Colors.blue,
-        foregroundColor: Colors.white,
-        elevation: 0,
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24.0),
+        padding: Tela.paddingConteudo(context, larguraMaxima: 760),
         child: Form(
           key: _formKey,
           autovalidateMode: AutovalidateMode.onUserInteraction,
@@ -191,6 +188,7 @@ class _CadastroPageState extends State<CadastroPage> {
 
               // --- 4. SELEÇÃO DE PERFIL (Dropdown integrado ao Enum) ---
               DropdownButtonFormField<PerfilUsuario>(
+                isExpanded: true,
                 initialValue: _perfilSelecionado,
                 decoration: const InputDecoration(
                   labelText: 'Perfil de Acesso',
@@ -262,7 +260,7 @@ class _CadastroPageState extends State<CadastroPage> {
                 onPressed: _formularioValido ? _submeterCadastro : null,
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 16),
-                  backgroundColor: Colors.blue,
+                  backgroundColor: AppCores.azul,
                   foregroundColor: Colors.white,
                   disabledBackgroundColor: Colors.grey[300],
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -277,8 +275,8 @@ class _CadastroPageState extends State<CadastroPage> {
                 children: [
                   TextButton.icon(
                     onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.arrow_back, size: 16, color: Colors.blue),
-                    label: const Text('Retornar', style: TextStyle(color: Colors.blue, fontWeight: FontWeight.bold)),
+                    icon: const Icon(Icons.arrow_back, size: 16, color: AppCores.azul),
+                    label: const Text('Retornar', style: TextStyle(color: AppCores.azul, fontWeight: FontWeight.bold)),
                   ),
                 ],
               )

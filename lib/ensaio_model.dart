@@ -18,6 +18,15 @@ enum TipoEnsaio {
   visualizacaoFluxo,
   inducaoContaminacao, // CSB: penetração do aerossol do lado sujo para o lado limpo
   temperaturaUmidade, // HVAC: temperatura (principal) e umidade (secundária) por ponto
+  // Análises por ponto de amostragem × parâmetro (lib/regras_analises.dart).
+  particulasViaveis, // Nitrogênio
+  gasesNitrogenio, // Nitrogênio: O₂, CO, CO₂, pureza, cor e odor
+  teorOleo, // Ar Comprimido
+  contaminantesGasosos, // Ar Comprimido
+  microbiologiaAr, // Ar Climatizado: fungos, relação I/E, bactérias e fungos patogênicos
+  dioxidoCarbono, // Ar Climatizado
+  parametrosFisicosAr, // Ar Climatizado: temperatura, umidade e velocidade
+  materialParticulado, // Ar Climatizado: PM10 e PM2,5
 }
 
 /// Unidade exibida ao lado do campo "Critério" da elaboração (null quando o critério é descritivo).
@@ -94,6 +103,10 @@ class EnsaioModel {
   static const String tipoPesagem = 'Cabine de Pesagem';
   // Mesmos ensaios e regras da Pesagem; o ruído é medido sem separar repouso/operação.
   static const String tipoAmostragem = 'Cabine de Amostragem';
+  // Utilidades: ensaios por análise em pontos de amostragem (lib/regras_analises.dart).
+  static const String tipoNitrogenio = 'Nitrogênio';
+  static const String tipoArComprimido = 'Ar Comprimido';
+  static const String tipoArClimatizado = 'Ar Climatizado';
 
   /// Pesagem e Amostragem seguem o mesmo modelo de anexos e as mesmas regras de campo.
   static bool usaRegrasDaPesagem(String? tipoProjeto) => tipoProjeto == tipoPesagem || tipoProjeto == tipoAmostragem;
@@ -108,6 +121,9 @@ class EnsaioModel {
     tipoHvac,
     tipoPesagem,
     tipoAmostragem,
+    tipoNitrogenio,
+    tipoArComprimido,
+    tipoArClimatizado,
   ];
 
   /// Subtipos do tipo "Cabine" na elaboração, com o rótulo curto exibido.
@@ -118,7 +134,15 @@ class EnsaioModel {
   };
 
   /// Tipos oferecidos na elaboração: as cabines aparecem agrupadas em "Cabine".
-  static const List<String> tiposDaElaboracao = [tipoFluxoLaminar, tipoCabine, tipoCapelaExaustao, tipoHvac];
+  static const List<String> tiposDaElaboracao = [
+    tipoFluxoLaminar,
+    tipoCabine,
+    tipoCapelaExaustao,
+    tipoHvac,
+    tipoNitrogenio,
+    tipoArComprimido,
+    tipoArClimatizado,
+  ];
 
   /// Tipo exibido na elaboração para um tipo de projeto gravado (subtipo de cabine → "Cabine").
   static String? grupoDoTipo(String? tipoProjeto) => subtiposCabine.containsKey(tipoProjeto) ? tipoCabine : tipoProjeto;
@@ -227,6 +251,55 @@ class EnsaioModel {
         ferramentasNecessarias: const ['Contador de Partículas'],
         aplicavelGraus: const [GrauSala.a, GrauSala.b, GrauSala.c],
         aplicavelTiposProjeto: const [tipoHvac],
+      ),
+      EnsaioModel(
+        tipo: TipoEnsaio.particulasViaveis,
+        nome: 'Contagem de Partículas Viáveis',
+        ferramentasNecessarias: const ['Amostrador de Ar'],
+        aplicavelTiposProjeto: const [tipoNitrogenio],
+      ),
+      EnsaioModel(
+        tipo: TipoEnsaio.gasesNitrogenio,
+        nome: 'Oxigênio, Monóxido de Carbono, Dióxido de Carbono, Pureza de Nitrogênio, Cor e Odor',
+        ferramentasNecessarias: const ['Cromatógrafo Gasoso'],
+        aplicavelTiposProjeto: const [tipoNitrogenio],
+      ),
+      EnsaioModel(
+        tipo: TipoEnsaio.teorOleo,
+        nome: 'Verificação do Teor de Óleo',
+        ferramentasNecessarias: const ['Cromatógrafo Gasoso'],
+        aplicavelTiposProjeto: const [tipoArComprimido],
+      ),
+      EnsaioModel(
+        tipo: TipoEnsaio.contaminantesGasosos,
+        nome: 'Contaminantes Gasosos (CO, CO₂, SO₂, O₂, NOx e Enxofre Total)',
+        ferramentasNecessarias: const ['Cromatógrafo Gasoso'],
+        aplicavelTiposProjeto: const [tipoArComprimido],
+      ),
+      // Ar Climatizado: o relatório de referência não traz a tabela de instrumentos; as ferramentas abaixo
+      // seguem o texto da metodologia e aguardam confirmação da cliente (Material Particulado sem instrumento).
+      EnsaioModel(
+        tipo: TipoEnsaio.microbiologiaAr,
+        nome: 'Contagem de Fungos, Bactérias e Relação I/E',
+        ferramentasNecessarias: const ['Amostrador de Ar'],
+        aplicavelTiposProjeto: const [tipoArClimatizado],
+      ),
+      EnsaioModel(
+        tipo: TipoEnsaio.dioxidoCarbono,
+        nome: 'Concentração de Dióxido de Carbono',
+        ferramentasNecessarias: const ['Analisador de CO2'],
+        aplicavelTiposProjeto: const [tipoArClimatizado],
+      ),
+      EnsaioModel(
+        tipo: TipoEnsaio.parametrosFisicosAr,
+        nome: 'Temperatura, Umidade e Velocidade do Ar',
+        ferramentasNecessarias: const ['Termohigrômetro', 'Termo-Anemômetro'],
+        aplicavelTiposProjeto: const [tipoArClimatizado],
+      ),
+      EnsaioModel(
+        tipo: TipoEnsaio.materialParticulado,
+        nome: 'Material Particulado (PM10 e PM2,5)',
+        aplicavelTiposProjeto: const [tipoArClimatizado],
       ),
       EnsaioModel(
         tipo: TipoEnsaio.estanqueidade,

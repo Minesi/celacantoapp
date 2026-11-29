@@ -783,7 +783,10 @@ test("tipos de projeto escolhem o modelo do cliente certo", () => {
   assert.equal(templateIdParaProjeto("Cabine de Segurança Biológica"), "csb");
   assert.equal(templateIdParaProjeto("Capela de Exaustão"), "capela");
   assert.equal(templateIdParaProjeto("HVAC"), "hvac");
-  for (const id of ["fluxo_laminar", "pesagem", "amostragem", "csb", "capela", "hvac"]) {
+  assert.equal(templateIdParaProjeto("Nitrogênio"), "nitrogenio");
+  assert.equal(templateIdParaProjeto("Ar Comprimido"), "ar_comprimido");
+  assert.equal(templateIdParaProjeto("Ar Climatizado"), "ar_climatizado");
+  for (const id of ["fluxo_laminar", "pesagem", "amostragem", "csb", "capela", "hvac", "nitrogenio", "ar_comprimido", "ar_climatizado"]) {
     assert.equal(fs.existsSync(path.join(__dirname, "templates", ARQUIVOS_DE_TEMPLATE[id])), true, id);
   }
 });
@@ -936,6 +939,107 @@ test("modelo do HVAC lista vazão por difusor, pares de pressão, temperatura e 
   assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
 });
 
+// Equipamento dos modelos por análise: pontos de amostragem da elaboração e parâmetros por ensaio.
+const SISTEMA_DE_ANALISE = (pontosAmostragem, configEnsaios = {}) => ({
+  id: "S1", nome: "Sistema", configEnsaios: { equipamento: { pontosAmostragem }, ...configEnsaios },
+});
+
+test("modelo do Nitrogênio lista cada ponto × parâmetro com o nº da amostra mesclado e resultado informativo", () => {
+  const salas = [SISTEMA_DE_ANALISE([{ ponto: "PTN-356", amostra: "20051138" }, { ponto: "Tanque-0226", amostra: "20051152" }])];
+  const pontosLeitura = [
+    ...serieDePontos("particulasViaveis", 4, "<1"),
+    ...["17.192", "<0,58", "116,554", "99,99", "Inodoro", "Incolor"].map((valor, i) => ({
+      ensaioTipo: "gasesNitrogenio", numeroPonto: i + 1, valor05um: valor, salaId: "S1",
+    })),
+  ];
+  const resultadosEnsaios = [
+    { ensaioTipo: "particulasViaveis", conforme: null, dados: { informativo: true }, dataHora: "2026-09-25T12:00:00Z" },
+    { ensaioTipo: "gasesNitrogenio", conforme: null, dados: { informativo: true }, dataHora: "2026-09-26T12:00:00Z" },
+  ];
+  const dados = placeholdersDeResultados({ pontosLeitura, resultadosEnsaios, salas });
+  assert.equal(dados.linhas_VIAVEIS.length, 4);
+  assert.deepEqual(dados.linhas_GASES.slice(0, 2).map((l) => [l.m_ponto, l.m_amostra, l.parametro, l.criterio, l.resultado, l.conformidade]), [
+    ["[[mescla:inicio]]PTN-356", "[[mescla:inicio]]20051138", "Oxigênio", "Informativo", "17,192", "Informativo"],
+    ["[[mescla:continua]]", "[[mescla:continua]]", "Monóxido de Carbono", "Informativo", "<0,58", "Informativo"],
+  ]);
+  // O segundo ponto ainda não tem os gases: as linhas saem com "-".
+  assert.equal(dados.linhas_GASES[6].resultado, "-");
+  assert.deepEqual(dados.pontosAmostragem.map((p) => [p.ponto, p.amostra, p.data]), [
+    ["PTN-356", "20051138", "25/09/2026"], ["Tanque-0226", "20051152", "25/09/2026"],
+  ]);
+  const { texto, mescladas } = renderizarModeloCompleto("nitrogenio.docx", {
+    ...dados,
+    ...condicoesDoModelo("nitrogenio", { ensaiosSelecionados: ["particulasViaveis", "gasesNitrogenio"] }),
+  });
+  assert.ok(mescladas > 0);
+  for (const esperado of ["ANEXO 1 – CONTAGEM DE PARTÍCULAS VIÁVEIS", "ANEXO 2 – OXIGÊNIO", "Anexo 3 – Verificação",
+    "Tanque-0226", "20051152", "Inodoro", "Bactérias: Informativo", "Farmacopeia Brasileira"]) {
+    assert.equal(texto.includes(esperado), true, esperado);
+  }
+  assert.equal(/Capela|Exaustão|luminos/i.test(texto), false);
+  assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
+});
+
+test("Ar Climatizado calcula a Relação I/E com o ponto externo e avalia cada amostra na conclusão", () => {
+  const salas = [SISTEMA_DE_ANALISE([
+    { ponto: "Início BAG Room", amostra: "16305-1" },
+    { ponto: "Sala de Operações", amostra: "16305-12" },
+    { ponto: "Frente Portaria", amostra: "16306-17", externo: true },
+  ])];
+  const valores = (tipo, lista) => lista.map((valor, i) => ({ ensaioTipo: tipo, numeroPonto: i + 1, valor05um: valor, salaId: "S1" }));
+  // Microbiologia: fungos, bactérias e patogênicos por ponto interno; no externo, só fungos.
+  const pontosLeitura = [
+    ...valores("microbiologiaAr", ["18", "9", "Ausente", "33", "7", "Ausente", "32"]),
+    ...valores("parametrosFisicosAr", ["24,8", "63,5", "0,09", "22,8", "65,9", "0,10"]),
+  ];
+  const dados = placeholdersDeResultados({ pontosLeitura, salas });
+  const ie = dados.linhas_MICROBIOLOGIA.filter((linha) => linha.parametro.startsWith("Relação"));
+  assert.deepEqual(ie.map((linha) => [linha.resultado, linha.criterio, linha.conformidade]), [
+    ["0,56", "< 1,5", "Conforme"], ["1,03", "< 1,5", "Conforme"],
+  ]);
+  const externo = dados.linhas_MICROBIOLOGIA.filter((linha) => linha.grupo === 2);
+  assert.deepEqual(externo.map((linha) => linha.parametro), ["Fungos"]);
+  assert.equal(dados.linhas_CONFORTO[4].conformidade, "Não conforme");
+  assert.deepEqual(dados.conclusaoPontos.map((p) => [p.amostra, p.avaliacao]), [
+    ["16305-1", "Aprovado"], ["16305-12", "Reprovado"], ["16306-17", "Aprovado"],
+  ]);
+  const { texto } = renderizarModeloCompleto("ar_climatizado.docx", {
+    ...dados,
+    ...condicoesDoModelo("ar_climatizado", { ensaiosSelecionados: ["microbiologiaAr", "parametrosFisicosAr"] }),
+  });
+  assert.match(texto, /ANEXO 2 – DETERMINAÇÃO DA TEMPERATURA/);
+  assert.match(texto, /Anexo 3 – Verificação/);
+  assert.doesNotMatch(texto, /DIÓXIDO DE CARBONO|PM10 E PM2,5/);
+  assert.match(texto, /Externo \(referência\)/);
+  assert.match(texto, /16305-12Sala de OperaçõesReprovado/);
+  assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
+});
+
+test("parâmetros e critérios escolhidos na elaboração mudam as linhas e a conformidade do Ar Comprimido", () => {
+  const salas = [SISTEMA_DE_ANALISE([{ ponto: "ARF-ARA-002", amostra: "20053278" }], {
+    teorOleo: { parametros: [{ chave: "oleo", maximo: "0,01" }] },
+    contaminantesGasosos: { parametros: [{ chave: "oxigenio" }, { chave: "dioxidoCarbono", informativo: true }] },
+  })];
+  const pontosLeitura = [
+    { ensaioTipo: "teorOleo", numeroPonto: 1, valor05um: "0,02", salaId: "S1" },
+    { ensaioTipo: "contaminantesGasosos", numeroPonto: 1, valor05um: "20,749", salaId: "S1" },
+    { ensaioTipo: "contaminantesGasosos", numeroPonto: 2, valor05um: "92,204", salaId: "S1" },
+  ];
+  const dados = placeholdersDeResultados({ pontosLeitura, salas });
+  assert.deepEqual(dados.linhas_OLEO.map((l) => [l.criterio, l.conformidade]), [["≤ 0,01 mg/m³", "Não conforme"]]);
+  assert.deepEqual(dados.linhas_CONTAMINANTES.map((l) => [l.parametro, l.criterio, l.conformidade]), [
+    ["Oxigênio", "19,5 a 23,5 %", "Conforme"], ["Dióxido de Carbono", "Informativo", "Informativo"],
+  ]);
+  assert.equal(dados.criterios_CONTAMINANTES, "Oxigênio: 19,5 a 23,5 %\nDióxido de Carbono: Informativo");
+  const { texto } = renderizarModeloCompleto("ar_comprimido.docx", {
+    ...dados,
+    ...condicoesDoModelo("ar_comprimido", { ensaiosSelecionados: ["teorOleo", "contaminantesGasosos"] }),
+  });
+  assert.match(texto, /ISO 8573-2:2018/);
+  assert.doesNotMatch(texto, /Hidrocarbonetos/);
+  assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
+});
+
 // Equipamento com os filtros cadastrados na elaboração (ex.: FUV 03 com dois filtros de tamanhos diferentes).
 const FLUXO_COM_FILTROS = (tipoFluxo, velocidade = {}) => ({
   id: "S1",
@@ -1076,7 +1180,8 @@ test("todos os modelos iniciam cada anexo em página nova", () => {
       const anteriores = itens.slice(Math.max(0, indice - 3), indice).join("");
       assert.ok(quebra(item) || quebra(anteriores), `${arquivo}: ${texto.slice(0, 40)}`);
     });
-    assert.ok(anexos >= 7, arquivo);
+    // Nitrogênio e Ar Comprimido têm 2 ensaios + calibração, assinaturas e conclusão.
+    assert.ok(anexos >= 5, arquivo);
   }
 });
 

@@ -56,7 +56,9 @@ void main() {
     expect(RelatorioService.templateIdParaProjeto('Cabine de Segurança Biológica'), 'csb');
     expect(RelatorioService.templateIdParaProjeto('Capela de Exaustão'), 'capela');
     expect(RelatorioService.templateIdParaProjeto('HVAC'), 'hvac');
-    expect(RelatorioService.templateIdParaProjeto('Ar Comprimido'), 'modelo_ar_comprimido');
+    expect(RelatorioService.templateIdParaProjeto('Ar Comprimido'), 'ar_comprimido');
+    expect(RelatorioService.templateIdParaProjeto('Nitrogênio'), 'nitrogenio');
+    expect(RelatorioService.templateIdParaProjeto('Ar Climatizado'), 'ar_climatizado');
     expect(RelatorioService.templateIdParaProjeto('Outro escopo'), 'modelo_teste');
     for (final tipo in EnsaioModel.tiposDeProjeto) {
       expect(RelatorioService.usaTemplateCliente(tipo), isTrue, reason: tipo);

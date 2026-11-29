@@ -3,6 +3,7 @@
 
 const { estadosDoEnsaio, rotuloEstado } = require("./criterios_contagem");
 const { codigoSequencial } = require("./modelo_cliente");
+const analises = require("./regras_analises");
 
 const PRE_REQUISITOS_ACESSO = [
   "Se for aplicável, seguir os procedimentos estabelecidos em relação ao acesso à sala (ou zona) limpa, inclusive aqueles relativos à paramentação;",
@@ -355,6 +356,9 @@ function descricaoDoSistema(tipoProjeto) {
     case "Cabine de Segurança Biológica": return "Cabine de Segurança Biológica";
     case "Capela de Exaustão": return "Capela de Exaustão";
     case "Pesagem": return "Cabine de Pesagem";
+    case "Nitrogênio": return "Sistema de Tratamento e Distribuição de Nitrogênio";
+    case "Ar Comprimido": return "Sistema de Tratamento e Distribuição de Ar Comprimido";
+    case "Ar Climatizado": return "Avaliação da Qualidade do Ar Climatizado";
     default: return tipoProjeto;
   }
 }
@@ -420,6 +424,7 @@ function pontosExigidos(sala, tipo) {
   const minimoUm = totalFiltros(sala) > 0 ? totalFiltros(sala) : 1;
   const configuracao = sala && sala.configEnsaios && sala.configEnsaios[tipo] || {};
   const pontosConfigurados = Number.parseInt(texto(configuracao.pontos), 10) || 0;
+  if (analises.ehAnalise(tipo)) return analises.celulasDoEnsaio(sala, tipo).length;
   if (tipo === "recuperacaoParticulas" || tipo === "quedaEnergia") return 3;
   if (tipo === "visualizacaoFluxo") return 1;
   // Fora do HVAC (equipamento sem filtros cadastrados) vale a quantidade definida na elaboração.
@@ -439,6 +444,7 @@ function rotulosDosPontos(sala, tipo) {
   const total = pontosExigidos(sala, tipo);
   if (tipo === "recuperacaoParticulas" || tipo === "quedaEnergia") return ["Inicial", "Gerada", "Final"];
   if (tipo === "visualizacaoFluxo") return ["Sentido do fluxo"];
+  if (analises.ehAnalise(tipo)) return analises.celulasDoEnsaio(sala, tipo).map(analises.rotuloDaCelula);
   const unidades = ehEnsaioPorFiltro(tipo) ? unidadesDeFiltro(sala) : [];
   return Array.from({ length: total }, (_, indice) => {
     const filtro = unidades[indice];
@@ -497,6 +503,16 @@ function ultimaEntrada(projeto, predicado) {
 
 function extrairAprovacao(projeto) {
   return ultimaEntrada(projeto, (entrada) => entrada.campo === "status" && valorNovoDaEntrada(entrada) === "aprovado");
+}
+
+// Aprovação em duas instâncias: a aprovação do elaborador precisa constar no histórico antes da do supervisor.
+function aprovadoEmDuasInstancias(projeto) {
+  const entradas = historico(projeto);
+  const ehStatus = (entrada, valor) => entrada && entrada.campo === "status" && valorNovoDaEntrada(entrada) === valor;
+  let indiceSupervisor = -1;
+  entradas.forEach((entrada, i) => { if (ehStatus(entrada, "aprovado")) indiceSupervisor = i; });
+  if (indiceSupervisor < 0) return false;
+  return entradas.slice(0, indiceSupervisor).some((entrada) => ehStatus(entrada, "aprovado_elaborador"));
 }
 
 function booleano(valor) {
@@ -843,6 +859,7 @@ module.exports = {
   CATALOGO,
   TEXTOS,
   agruparPontos,
+  aprovadoEmDuasInstancias,
   construirDocumento,
   extrairAprovacao,
   extrairConclusao,

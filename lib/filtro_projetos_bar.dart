@@ -1,6 +1,7 @@
 // lib/filtro_projetos_bar.dart
 // Barra de busca dos pré-relatórios por empresa (CNPJ), tipo de teste, área, data e status.
 import 'package:flutter/material.dart';
+import 'app_theme.dart';
 
 class FiltroProjetos {
   final String? cnpj;
@@ -15,6 +16,7 @@ class FiltroProjetos {
   static const Map<String, String> rotulosStatus = {
     'prontoParaCampo': 'Pronto para campo',
     'emRevisao': 'Em revisão',
+    'aprovadoElaborador': 'Aprovado pelo elaborador',
     'aprovado': 'Aprovado',
   };
 
@@ -101,8 +103,9 @@ class _FiltroProjetosBarState extends State<FiltroProjetosBar> {
     final tipos = widget.projetos.map((p) => p['tipoProjeto']?.toString() ?? '').where((t) => t.isNotEmpty).toSet().toList()..sort();
     final data = widget.filtro.data;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+    return Container(
+      width: double.infinity,
+      padding: Tela.paddingConteudo(context, vertical: 0).copyWith(top: 16),
       child: Wrap(
         spacing: 12,
         runSpacing: 12,

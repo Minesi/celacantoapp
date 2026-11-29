@@ -62,7 +62,7 @@ Future<Map<String, dynamic>> _validarCodigoAutenticador(
 }
 
 /// Supervisor/admin já têm o privilégio de liberar a etapa (ferramenta vencida, teste incompleto,
-/// testes pendentes): sem código do autenticador, só registram o motivo. Retorna os dados
+/// testes pendentes): sem código do autenticador, apenas confirmam. Retorna os dados
 /// auditáveis ou `null` se cancelado.
 Future<LiberacaoSupervisor?> solicitarJustificativaUsoPrivilegiado({
   required BuildContext context,
@@ -72,84 +72,44 @@ Future<LiberacaoSupervisor?> solicitarJustificativaUsoPrivilegiado({
   required String usuarioNome,
   required String usuarioEmail,
   String? justificativa,
-  String rotuloMotivo = 'Motivo do uso',
-  String dicaMotivo = 'Descreva por que o equipamento vencido será utilizado',
   String rotuloConfirmar = 'Confirmar uso',
 }) async {
-  final justificativaController = TextEditingController();
-  LiberacaoSupervisor? liberacao;
-
-  await showDialog<void>(
+  final confirmado = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (dialogContext) {
-      String? erro;
-      return StatefulBuilder(
-        builder: (dialogContext, setDialogState) => AlertDialog(
-          title: Row(
-            children: [
-              const Icon(Icons.warning_amber_rounded, color: Colors.amber),
-              const SizedBox(width: 8),
-              Expanded(child: Text(titulo, style: const TextStyle(fontSize: 18))),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(mensagem),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: justificativaController,
-                  minLines: 2,
-                  maxLines: 4,
-                  maxLength: 500,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: InputDecoration(
-                    labelText: rotuloMotivo,
-                    hintText: dicaMotivo,
-                    alignLabelWithHint: true,
-                    border: const OutlineInputBorder(),
-                    errorText: erro,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Cancelar', style: TextStyle(color: Colors.grey)),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                final motivo = justificativaController.text.trim();
-                if (motivo.isEmpty) {
-                  setDialogState(() => erro = 'Informe o motivo para continuar.');
-                  return;
-                }
-                final contexto = justificativa?.trim().isNotEmpty == true ? justificativa!.trim() : '$titulo: $mensagem';
-                liberacao = LiberacaoSupervisor(
-                  supervisorUid: usuarioUid,
-                  supervisorNome: usuarioNome,
-                  supervisorEmail: usuarioEmail,
-                  metodo: 'privilegio_perfil',
-                  justificativa: '$contexto Motivo informado: $motivo',
-                  dataHora: DateTime.now(),
-                );
-                Navigator.of(dialogContext).pop();
-              },
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.amber[800]),
-              child: Text(rotuloConfirmar, style: const TextStyle(color: Colors.white)),
-            ),
-          ],
+    builder: (dialogContext) => AlertDialog(
+      title: Row(
+        children: [
+          const Icon(Icons.warning_amber_rounded, color: Colors.amber),
+          const SizedBox(width: 8),
+          Expanded(child: Text(titulo, style: const TextStyle(fontSize: 18))),
+        ],
+      ),
+      content: SingleChildScrollView(child: Text(mensagem)),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text('Cancelar', style: TextStyle(color: Colors.grey)),
         ),
-      );
-    },
+        ElevatedButton(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          style: ElevatedButton.styleFrom(backgroundColor: Colors.amber[800]),
+          child: Text(rotuloConfirmar, style: const TextStyle(color: Colors.white)),
+        ),
+      ],
+    ),
   );
+  if (confirmado != true) return null;
 
-  return liberacao;
+  final contexto = justificativa?.trim().isNotEmpty == true ? justificativa!.trim() : '$titulo: $mensagem';
+  return LiberacaoSupervisor(
+    supervisorUid: usuarioUid,
+    supervisorNome: usuarioNome,
+    supervisorEmail: usuarioEmail,
+    metodo: 'privilegio_perfil',
+    justificativa: '$contexto Confirmado pelo Supervisor/Admin.',
+    dataHora: DateTime.now(),
+  );
 }
 
 /// Mostra o diálogo de liberação e retorna os dados auditáveis da autorização

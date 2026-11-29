@@ -37,6 +37,10 @@ class InstrumentoModel {
     'fotometro',
     'balometro',
     'luximetro',
+    'amostradordear',
+    'cromatografogasoso',
+    'analisadordeco2',
+    'termoanemometro',
   ];
 
   /// Variações que não mudam a classe ("Decibelímetro Digital" = "Decibelímetro").

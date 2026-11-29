@@ -1,6 +1,7 @@
 // lib/captura_ocr_page.dart
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'app_theme.dart';
 import 'package:camera/camera.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart'; // Motor real do OCR
 
@@ -184,7 +185,7 @@ class _CapturaOcrPageState extends State<CapturaOcrPage> with WidgetsBindingObse
       barrierDismissible: false,
       builder: (context) {
         return AlertDialog(
-          icon: const Icon(Icons.analytics_outlined, color: Colors.blue, size: 40),
+          icon: const Icon(Icons.analytics_outlined, color: AppCores.azul, size: 40),
           title: Text('Confirmar Medição - $_tentativaLeituraAtualª Coleta'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -203,7 +204,7 @@ class _CapturaOcrPageState extends State<CapturaOcrPage> with WidgetsBindingObse
                 decoration: BoxDecoration(
                   color: Colors.grey[200],
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.blue),
+                  border: Border.all(color: AppCores.azul),
                 ),
                 child: Text(
                   valorLido,
@@ -440,7 +441,7 @@ class _CapturaOcrPageState extends State<CapturaOcrPage> with WidgetsBindingObse
                         backgroundColor: _processandoOcr ? Colors.grey : Colors.white,
                         child: CircleAvatar(
                           radius: 32,
-                          backgroundColor: _processandoOcr ? Colors.grey[700] : Colors.blue[900],
+                          backgroundColor: _processandoOcr ? Colors.grey[700] : AppCores.azulEscuro,
                           child: _processandoOcr 
                               ? const CircularProgressIndicator(color: Colors.white)
                               : const Icon(Icons.document_scanner, color: Colors.white, size: 30),

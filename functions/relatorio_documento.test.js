@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
+  aprovadoEmDuasInstancias,
   construirDocumento,
   extrairConclusao,
   pontosExigidos,
@@ -85,6 +86,18 @@ test("mantém cálculo e rótulos de pontos do app", () => {
   assert.equal(pontosExigidos(sala, "pressao"), 2);
   assert.deepEqual(rotulosDosPontos(sala, "pressao"), ["Filtro 1 (H14)", "Filtro 2 (H14)"]);
   assert.deepEqual(rotulosDosPontos({ grau: "a", filtros: [] }, "recuperacaoParticulas"), ["Inicial", "Gerada", "Final"]);
+  // Análises: ponto de amostragem × parâmetro; o ponto externo do Ar Climatizado só mede fungos.
+  const climatizado = {
+    filtros: [],
+    configEnsaios: {
+      equipamento: { pontosAmostragem: [{ ponto: "Sala 1" }, { ponto: "Portaria", externo: true }] },
+      microbiologiaAr: { parametros: [{ chave: "fungos" }, { chave: "relacaoIE" }, { chave: "bacterias" }] },
+    },
+  };
+  assert.equal(pontosExigidos(climatizado, "microbiologiaAr"), 3);
+  assert.deepEqual(rotulosDosPontos(climatizado, "microbiologiaAr"), [
+    "Sala 1 — Fungos (UFC/m³)", "Sala 1 — Bactérias Mesófilas (UFC/m³)", "Portaria — Fungos (UFC/m³)",
+  ]);
 });
 
 test("extrai conclusão somente do histórico de aprovação", () => {
@@ -92,6 +105,17 @@ test("extrai conclusão somente do histórico de aprovação", () => {
   assert.deepEqual(extrairConclusao(projeto), { cumpre: true, comentarios: "Tudo conforme." });
   projeto.history = projectHistoryWithoutApproval(projeto.history);
   assert.equal(extrairConclusao(projeto), null);
+});
+
+test("exige a aprovação do elaborador antes da do supervisor", () => {
+  const projeto = projetoFixture();
+  assert.equal(aprovadoEmDuasInstancias(projeto), false);
+  const [elaboracao, campo, supervisor] = projeto.history;
+  const elaborador = { campo: "status", valorNovo: "aprovado_elaborador", usuario: "redator@example.com" };
+  projeto.history = [elaboracao, campo, supervisor, elaborador];
+  assert.equal(aprovadoEmDuasInstancias(projeto), false);
+  projeto.history = [elaboracao, campo, elaborador, supervisor];
+  assert.equal(aprovadoEmDuasInstancias(projeto), true);
 });
 
 test("monta assinaturas sem expor o supervisor que aprovou internamente", () => {

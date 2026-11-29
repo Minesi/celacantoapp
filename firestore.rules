@@ -43,6 +43,13 @@ service cloud.firestore {
             && request.resource.data.history.hasAll(resource.data.history));
     }
 
+    // Aprovação em duas instâncias: ninguém (nem supervisor/admin) chega a "aprovado" sem antes
+    // passar por "aprovadoElaborador".
+    function transicaoDeAprovacaoValida() {
+      return request.resource.data.get('status', '') != 'aprovado'
+        || resource.data.get('status', '') in ['aprovado', 'aprovadoElaborador'];
+    }
+
     // --- USUARIOS ---
     match /usuarios/{uid} {
       allow read: if isSignedIn() && (request.auth.uid == uid || temOverride());
@@ -84,18 +91,28 @@ service cloud.firestore {
       allow read: if isSignedIn();
 
       // Elaboracao cria o projeto pre-preenchido; supervisor/admin tambem podem.
-      allow create: if isRedator() || temOverride();
+      allow create: if (isRedator() || temOverride())
+        && !(request.resource.data.get('status', '') in ['aprovado', 'aprovadoElaborador']);
 
       // Redator só altera campos de configuração; técnico só altera campos de resultado;
       // supervisor/admin podem alterar qualquer campo (override).
-      allow update: if temOverride()
+      // 1ª instância de aprovação: o redator (elaborador) só muda status/histórico/leituras de um
+      // projeto em revisão para "aprovadoElaborador". O técnico não pode pular as etapas de aprovação.
+      allow update: if transicaoDeAprovacaoValida() && (temOverride()
         || (resource.data.status != 'aprovado'
           && historicoNaoReduzido()
           && ((isRedator() && request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['sistemaId', 'area', 'salas', 'handlingUnits', 'ensaiosSelecionados',
                 'tipoProjeto', 'ferramentasRequeridas', 'templateUtilizado']))
-            || (isTecnico() && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['ferramentasEscaneadas', 'leiturasOcr', 'pontosLeitura', 'status', 'history', 'paralelismo']))));
+            || (isRedator()
+              && resource.data.status == 'emRevisao'
+              && request.resource.data.status in ['emRevisao', 'aprovadoElaborador']
+              && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['pontosLeitura', 'status', 'history']))
+            || (isTecnico()
+              && request.resource.data.get('status', '') in ['rascunho', 'prontoParaCampo', 'emRevisao']
+              && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['ferramentasEscaneadas', 'leiturasOcr', 'pontosLeitura', 'status', 'history', 'paralelismo'])))));
 
       allow delete: if false;
     }

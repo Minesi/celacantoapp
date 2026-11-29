@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
+import 'app_theme.dart';
 
 import 'database_helper.dart';
 
@@ -83,7 +84,7 @@ class _StatusSincronizacaoState extends State<StatusSincronizacao> {
             Icon(
               offline ? Icons.cloud_off_outlined : Icons.cloud_upload_outlined,
               size: 18,
-              color: offline ? Colors.orange[800] : Colors.blue[800],
+              color: offline ? Colors.orange[800] : AppCores.azul,
             ),
             const SizedBox(width: 8),
             Expanded(child: Text(texto, style: const TextStyle(fontSize: 12))),

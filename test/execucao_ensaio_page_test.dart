@@ -8,6 +8,7 @@ import 'package:celacantoapp/execucao_ensaio_page.dart';
 import 'package:celacantoapp/execucao_projeto_service.dart';
 import 'package:celacantoapp/history_entry_model.dart';
 import 'package:celacantoapp/instrumento_model.dart';
+import 'package:celacantoapp/norma_calculo_service.dart';
 import 'package:celacantoapp/resultado_ensaio_model.dart';
 import 'package:celacantoapp/sala_model.dart';
 
@@ -483,6 +484,58 @@ void main() {
     expect(database.pontos.single['valor5um'], '69.1');
   });
 
+  testWidgets('análise do Ar Climatizado aceita "<10" e reprova pela Relação I/E calculada', (tester) async {
+    final database = _FakeExecucaoDatabase();
+    final projetoService = _FakeExecucaoProjetoService();
+    final sala = SalaModel(
+      id: 'S1',
+      nome: 'Bloco A',
+      area: 0,
+      volume: 0,
+      grau: GrauSala.d,
+      configEnsaios: const {
+        'equipamento': {
+          'pontosAmostragem': [
+            {'ponto': 'Sala 1', 'amostra': '16305-1'},
+            {'ponto': 'Portaria', 'amostra': '16306-17', 'externo': true},
+          ],
+        },
+        'microbiologiaAr': {
+          'parametros': [
+            {'chave': 'fungos'},
+            {'chave': 'relacaoIE'},
+          ],
+        },
+      },
+    );
+    await tester.pumpWidget(_app(
+      ensaio: EnsaioModel(
+        tipo: TipoEnsaio.microbiologiaAr,
+        nome: 'Contagem de Fungos, Bactérias e Relação I/E',
+        ferramentasNecessarias: const ['Amostrador de Ar'],
+      ),
+      sala: sala,
+      database: database,
+      projetoService: projetoService,
+      tipoProjeto: EnsaioModel.tipoArClimatizado,
+      rotulos: NormaCalculoService().rotulosDosPontos(sala, TipoEnsaio.microbiologiaAr),
+      filtroIds: const [null, null],
+    ));
+    await tester.pump();
+
+    await tester.enterText(_campoComRotulo('Sala 1 — Fungos (UFC/m³)'), '30');
+    await tester.enterText(_campoComRotulo('Portaria — Fungos (UFC/m³)'), '<10');
+    await tester.pump();
+    expect(find.text('Sala 1: 3,00'), findsOneWidget);
+    final concluir = find.text('Concluir Ensaio');
+    await tester.ensureVisible(concluir);
+    await tester.tap(concluir);
+    await tester.pumpAndSettle();
+
+    expect(database.pontos.map((p) => p['valor05um']), ['30', '<10']);
+    expect(projetoService.resultados.single.conforme, isFalse);
+  });
+
   testWidgets('recuperação grava o tempo e reprova acima de 15 minutos', (tester) async {
     final database = _FakeExecucaoDatabase();
     final projetoService = _FakeExecucaoProjetoService();
@@ -757,7 +810,7 @@ void main() {
     expect(resultado.dados['informativo'], isTrue);
   });
 
-  testWidgets('Admin/Supervisor encerra incompleto só com o motivo, sem código do autenticador', (tester) async {
+  testWidgets('Admin/Supervisor encerra incompleto só confirmando, sem código do autenticador', (tester) async {
     final database = _FakeExecucaoDatabase();
     final projetoService = _FakeExecucaoProjetoService();
     await tester.pumpWidget(_app(
@@ -769,17 +822,35 @@ void main() {
     ));
     await tester.pump();
 
-    final encerrar = find.text('Encerrar Incompleto (registra o motivo)');
+    final encerrar = find.text('Encerrar Incompleto');
     await tester.ensureVisible(encerrar);
     await tester.tap(encerrar);
     await tester.pumpAndSettle();
 
     expect(find.textContaining('código do autenticador do Supervisor/Admin para encerrar'), findsNothing);
-    await tester.enterText(find.widgetWithText(TextField, 'Motivo do encerramento'), 'Equipamento indisponível');
+    expect(find.byType(AlertDialog), findsOneWidget);
     await tester.tap(find.text('Encerrar'));
     await tester.pumpAndSettle();
 
     expect(projetoService.resultados, hasLength(1));
+  });
+
+  testWidgets('tela de execução cabe no tablet em pé e deitado', (tester) async {
+    for (final tamanho in const [Size(800, 1280), Size(1280, 800)]) {
+      tester.view.physicalSize = tamanho;
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpWidget(_app(
+        ensaio: _ensaioVelocidade(),
+        sala: _sala(tipo: TipoEnsaio.velocidadeFluxo),
+        database: _FakeExecucaoDatabase(),
+        projetoService: _FakeExecucaoProjetoService(),
+        usuarioPrivilegiado: true,
+      ));
+      await tester.pump();
+      expect(tester.takeException(), isNull, reason: '$tamanho');
+      expect(find.text('Concluir Ensaio'), findsOneWidget);
+    }
+    tester.view.reset();
   });
 
   testWidgets('valor digitado à mão fica marcado como manual no histórico', (tester) async {

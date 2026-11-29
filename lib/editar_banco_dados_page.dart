@@ -1,6 +1,7 @@
 // lib/editar_banco_dados_page.dart
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'app_theme.dart';
 import 'auth_service.dart';
 import 'database_helper.dart';
 import 'empresa_model.dart';
@@ -259,7 +260,6 @@ class _EditarBancoDadosPageState extends State<EditarBancoDadosPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.grey[50]!,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -267,7 +267,7 @@ class _EditarBancoDadosPageState extends State<EditarBancoDadosPage> {
       ),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16.0),
+          padding: Tela.paddingConteudo(context, vertical: 0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -343,8 +343,9 @@ class _EditarBancoDadosPageState extends State<EditarBancoDadosPage> {
                     height: 56,
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<String>(
+                        isExpanded: true,
                         value: _modoEdicao,
-                        icon: const Icon(Icons.arrow_drop_down_circle_outlined, color: Colors.blue, size: 28),
+                        icon: const Icon(Icons.arrow_drop_down_circle_outlined, color: AppCores.azul, size: 28),
                         items: const [
                           DropdownMenuItem(value: 'usuarios', child: Text('Usuários')),
                           DropdownMenuItem(value: 'empresas', child: Text('Empresas')),
@@ -418,6 +419,7 @@ class _EditarBancoDadosPageState extends State<EditarBancoDadosPage> {
               _buildPlanilhaRow(
                 'PERFIL:',
                 DropdownButtonFormField<PerfilUsuario>(
+                  isExpanded: true,
                   key: ValueKey(_usuarioSelecionado!['id']),
                   initialValue: _perfilEditSelecionado,
                   decoration: const InputDecoration(isDense: true, border: InputBorder.none),
@@ -451,7 +453,7 @@ class _EditarBancoDadosPageState extends State<EditarBancoDadosPage> {
                       icon: const Icon(Icons.save_as_rounded),
                       label: const Text('Salvar Alterações'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.blue[700],
+                        backgroundColor: AppCores.azul,
                         padding: const EdgeInsets.symmetric(vertical: 14),
                       ),
                     ),
@@ -494,7 +496,7 @@ class _EditarBancoDadosPageState extends State<EditarBancoDadosPage> {
                 icon: const Icon(Icons.save_as_rounded),
                 label: const Text('Salvar Alterações da Empresa'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue[700],
+                  backgroundColor: AppCores.azul,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
               ),

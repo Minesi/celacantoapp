@@ -46,4 +46,11 @@ void main() {
     expect(InstrumentoModel.mesmoTipo('Contador de Partículas Laser', 'Contador de Partículas'), isTrue);
     expect(InstrumentoModel.mesmoTipo('Manômetro Digital', 'Decibelímetro Digital'), isFalse);
   });
+
+  test('ferramentas dos ensaios de Nitrogênio, Ar Comprimido e Ar Climatizado', () {
+    expect(InstrumentoModel.mesmoTipo('Amostrador de Ar Andersen', 'Amostrador de Ar'), isTrue);
+    expect(InstrumentoModel.mesmoTipo('Cromatógrafo Gasoso Agilent', 'Cromatógrafo Gasoso'), isTrue);
+    expect(InstrumentoModel.mesmoTipo('Termo-Anemômetro digital', 'Termo-Anemômetro'), isTrue);
+    expect(InstrumentoModel.mesmoTipo('Termo-Anemômetro', 'Anemômetro'), isFalse);
+  });
 }

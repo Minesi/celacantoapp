@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'app_theme.dart';
 import 'relatorio/relatorio_documento.dart';
 import 'relatorio/documento_relatorio_widget.dart';
 
@@ -127,11 +128,9 @@ class _RevisaoResultadosPageState extends State<RevisaoResultadosPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Revisão dos Resultados'),
-        backgroundColor: Colors.blue,
-        foregroundColor: Colors.white,
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: Tela.paddingConteudo(context, larguraMaxima: 1000, vertical: 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

@@ -647,8 +647,20 @@ void main() {
     await waitFor(tester, find.widgetWithText(TextField, 'Área'));
     await aguardarSincronizacao(tester);
     await tester.enterText(find.widgetWithText(TextField, 'Área'), areaTeste);
-    await waitFor(tester, find.byIcon(Icons.task_alt));
-    await tocar(tester, find.byIcon(Icons.task_alt));
+    await waitFor(tester, find.byTooltip('Revisar e aprovar (elaborador)'));
+    expect(find.byTooltip('Baixar / enviar relatório'), findsNothing);
+    await tocar(tester, find.byTooltip('Revisar e aprovar (elaborador)'));
+    await waitFor(tester, find.text('Revisão dos Resultados'));
+    await tocar(tester, find.text('Continuar para aprovação'));
+    await waitFor(tester, find.text('Aprovar como elaborador?'));
+    await tocar(tester, find.text('Aprovar'));
+    await waitFor(
+      tester,
+      find.text('Relatório aprovado pelo elaborador. Aguardando aprovação do supervisor.'),
+    );
+    expect((await projetoDoTeste())['status'], 'aprovadoElaborador');
+    await waitFor(tester, find.byTooltip('Revisar e aprovar (supervisor)'));
+    await tocar(tester, find.byTooltip('Revisar e aprovar (supervisor)'));
     await waitFor(tester, find.text('Revisão dos Resultados'));
     await tester.enterText(
       find.widgetWithText(TextField, 'Observações da revisão'),
@@ -661,13 +673,9 @@ void main() {
     await tocar(tester, find.text('Cumpre'));
     await tocar(tester, find.text('Emitir relatório'));
 
-    const sucesso =
-        'Relatório aprovado, gerado e enviado por e-mail com sucesso!';
+    const sucesso = 'Relatório aprovado e gerado. Envio e download liberados.';
     bool ehFalha(String texto) {
-      return texto.startsWith(
-            'Relatório aprovado e gerado. O e-mail não foi enviado',
-          ) ||
-          texto.startsWith('Relatório aprovado, mas a geração falhou') ||
+      return texto.startsWith('Relatório aprovado, mas a geração falhou') ||
           texto.startsWith('Falha ao aprovar/gerar relatório');
     }
 
@@ -697,7 +705,12 @@ void main() {
     );
 
     await waitFor(tester, find.text('Relatório pronto'));
-    await tocar(tester, find.text('Fechar'));
+    await tocar(tester, find.text('Enviar e-mail'));
+    await waitFor(
+      tester,
+      find.text('Relatório enviado por e-mail com sucesso.'),
+      timeout: const Duration(seconds: 200),
+    );
 
     final projetoAprovado = await projetoDoTeste();
     expect(projetoAprovado['status'], 'aprovado');

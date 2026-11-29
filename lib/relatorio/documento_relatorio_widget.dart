@@ -1,6 +1,7 @@
 // lib/relatorio/documento_relatorio_widget.dart
 // Exibe na tela os mesmos blocos que serão renderizados no .docx (revisão antes da emissão).
 import 'package:flutter/material.dart';
+import '../app_theme.dart';
 import 'relatorio_documento.dart';
 
 class DocumentoRelatorioWidget extends StatelessWidget {
@@ -34,7 +35,7 @@ class DocumentoRelatorioWidget extends StatelessWidget {
         return Padding(
           padding: EdgeInsets.only(top: nivel == 1 ? 16 : 10, bottom: 6),
           child: Text(texto,
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: nivel == 1 ? 15 : 13.5, color: Colors.blue[800])),
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: nivel == 1 ? 15 : 13.5, color: AppCores.azul)),
         );
       case BlocoParagrafo(:final texto, :final rotulo):
         return Padding(

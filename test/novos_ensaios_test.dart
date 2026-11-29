@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:celacantoapp/ensaio_model.dart';
 import 'package:celacantoapp/filtro_model.dart';
 import 'package:celacantoapp/norma_calculo_service.dart';
+import 'package:celacantoapp/regras_analises.dart';
 import 'package:celacantoapp/sala_model.dart';
 
 SalaModel _sala(Map<String, Map<String, dynamic>> configEnsaios, {String nome = 'Corredor'}) => SalaModel(
@@ -111,5 +112,87 @@ void main() {
       expect(EnsaioModel.tiposDeProjeto, contains(subtipo));
     }
     expect(EnsaioModel.grupoDoTipo(EnsaioModel.tipoHvac), EnsaioModel.tipoHvac);
+  });
+
+  group('análises por ponto de amostragem', () {
+    final climatizado = _sala({
+      'equipamento': {
+        'pontosAmostragem': [
+          {'ponto': 'Início BAG Room', 'amostra': '16305-1'},
+          {'ponto': 'Sala de Operações', 'amostra': '16305-12'},
+          {'ponto': 'Frente Portaria', 'amostra': '16306-17', 'externo': true},
+        ],
+      },
+    }, nome: 'Bloco A');
+    const microbiologia = TipoEnsaio.microbiologiaAr;
+
+    test('campo tem um valor por ponto × parâmetro; o ponto externo só mede fungos e a I/E é calculada', () {
+      expect(norma.pontosExigidos(climatizado, microbiologia), 7);
+      final rotulos = norma.rotulosDosPontos(climatizado, microbiologia);
+      expect(rotulos.take(3), [
+        'Início BAG Room — Fungos (UFC/m³)',
+        'Início BAG Room — Bactérias Mesófilas (UFC/m³)',
+        'Início BAG Room — Fungos Patogênicos e Toxigênicos',
+      ]);
+      expect(rotulos.last, 'Frente Portaria — Fungos (UFC/m³)');
+      expect(norma.pontosExigidosParaExecucao(climatizado, TipoEnsaio.dioxidoCarbono), 3);
+      expect(norma.pontosExigidos(climatizado, TipoEnsaio.parametrosFisicosAr), 6);
+    });
+
+    test('conformidade usa a I/E e aceita resultados de laboratório como "<1"', () {
+      final valores = ['18', '9', 'Ausente', '33', '7', 'Ausente', '32'];
+      final relacoes = RegrasAnalises.relacoesIE(climatizado, microbiologia, valores);
+      expect(relacoes.map((i, v) => MapEntry(i, v!.toStringAsFixed(2))), {0: '0.56', 1: '1.03'});
+      expect(RegrasAnalises.conformeDoEnsaio(climatizado, microbiologia, valores), isTrue);
+      // Fungos do externo muito baixos levam a I/E de 33 ÷ 20 = 1,65, acima de 1,5.
+      expect(RegrasAnalises.conformeDoEnsaio(climatizado, microbiologia, [...valores.take(6), '<20']), isFalse);
+      expect(RegrasAnalises.errosDosValores(climatizado, microbiologia, ['dezoito', ...valores.skip(1)]), hasLength(1));
+      expect(RegrasAnalises.numero('<0,58 ppm'), 0.58);
+    });
+
+    test('parâmetros escolhidos e critérios editados na elaboração', () {
+      final arComprimido = _sala({
+        'equipamento': {
+          'pontosAmostragem': [
+            {'ponto': 'ARF-ARA-002', 'amostra': '20053278'},
+          ],
+        },
+        'contaminantesGasosos': {
+          'parametros': [
+            {'chave': 'oxigenio'},
+            {'chave': 'dioxidoCarbono', 'maximo': '100'},
+          ],
+        },
+      });
+      final parametros = RegrasAnalises.parametros(arComprimido, TipoEnsaio.contaminantesGasosos);
+      expect(parametros.map((p) => p.textoCriterio), ['19,5 a 23,5 %', '≤ 100 ppm']);
+      expect(RegrasAnalises.conformeDoEnsaio(arComprimido, TipoEnsaio.contaminantesGasosos, ['20,749', '92,204']), isTrue);
+      expect(RegrasAnalises.conformeDoEnsaio(arComprimido, TipoEnsaio.contaminantesGasosos, ['20,749', '120']), isFalse);
+      // Nitrogênio: tudo informativo, o ensaio não é julgado.
+      final nitrogenio = _sala({
+        'equipamento': {
+          'pontosAmostragem': [
+            {'ponto': 'PTN-356'},
+          ],
+        },
+      });
+      expect(RegrasAnalises.todosInformativos(nitrogenio, TipoEnsaio.gasesNitrogenio), isTrue);
+      expect(RegrasAnalises.conformeDoEnsaio(
+          nitrogenio, TipoEnsaio.gasesNitrogenio, ['17,1', '<0,58', '116', '99,99', 'Inodoro', 'Incolor']), isNull);
+    });
+
+    test('catálogo dos tipos de utilidades', () {
+      List<TipoEnsaio> doTipo(String tipo) => EnsaioModel.catalogoDoTipo(tipo).map((e) => e.tipo).toList();
+      expect(doTipo(EnsaioModel.tipoNitrogenio), [TipoEnsaio.particulasViaveis, TipoEnsaio.gasesNitrogenio]);
+      expect(doTipo(EnsaioModel.tipoArComprimido), [TipoEnsaio.teorOleo, TipoEnsaio.contaminantesGasosos]);
+      expect(doTipo(EnsaioModel.tipoArClimatizado), [
+        TipoEnsaio.microbiologiaAr,
+        TipoEnsaio.dioxidoCarbono,
+        TipoEnsaio.parametrosFisicosAr,
+        TipoEnsaio.materialParticulado,
+      ]);
+      expect(EnsaioModel.tiposDaElaboracao,
+          containsAll([EnsaioModel.tipoNitrogenio, EnsaioModel.tipoArComprimido, EnsaioModel.tipoArClimatizado]));
+    });
   });
 }

@@ -3,6 +3,7 @@
 import 'dart:io';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'app_theme.dart';
 import 'auth_service.dart';
 import 'database_helper.dart';
 import 'empresa_service.dart';
@@ -48,6 +49,8 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
   Map<String, String> _nomeEmpresaPorCnpj = {};
   FiltroProjetos _filtro = const FiltroProjetos();
 
+  // 1ª instância: elaborador (redator) aprova; 2ª instância: supervisor aprova e libera envio/download.
+  bool get _podeAprovarComoElaborador => widget.perfil == PerfilUsuario.redator || widget.perfil == PerfilUsuario.admin;
   bool get _temAcessoDeAprovacao => widget.perfil == PerfilUsuario.supervisor || widget.perfil == PerfilUsuario.admin;
 
   @override
@@ -128,6 +131,8 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
         return 'Pronto para campo';
       case 'emRevisao':
         return 'Em revisão';
+      case 'aprovadoElaborador':
+        return 'Aprovado pelo elaborador — aguardando supervisor';
       case 'aprovado':
         return 'Aprovado';
       default:
@@ -410,12 +415,13 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
         false;
   }
 
-  // Supervisor confere o documento exatamente como será emitido antes de aprovar e gerar o .docx.
-  Future<void> _revisarEAprovar(Map<String, dynamic> projetoBruto) async {
+  Future<({Map<String, List<Map<String, dynamic>>> pontosOriginais, ResultadoRevisaoRelatorio revisao})?> _abrirRevisao(
+    Map<String, dynamic> projetoBruto,
+  ) async {
     final pontosOriginais = await _carregarPontosPorChave(projetoBruto['id'].toString());
     final documento = await _montarDocumento(projetoBruto, pontosPorChave: pontosOriginais);
 
-    if (!mounted) return;
+    if (!mounted) return null;
     final revisao = await Navigator.push<ResultadoRevisaoRelatorio>(
       context,
       MaterialPageRoute(
@@ -426,8 +432,85 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
         ),
       ),
     );
+    if (revisao == null) return null;
+    return (pontosOriginais: pontosOriginais, revisao: revisao);
+  }
 
-    if (revisao == null || !mounted) return;
+  Future<bool> _confirmarAprovacaoElaborador() async {
+    return await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Aprovar como elaborador?'),
+            content: const Text(
+              'O relatório seguirá para a aprovação do supervisor. O envio e o download só serão liberados '
+              'após as duas aprovações.',
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Voltar')),
+              ElevatedButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Aprovar'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  // 1ª instância: o elaborador revisa (podendo corrigir leituras) e aprova; o projeto segue para o supervisor.
+  Future<void> _revisarEAprovarComoElaborador(Map<String, dynamic> projetoBruto) async {
+    final resultado = await _abrirRevisao(projetoBruto);
+    if (resultado == null || !mounted) return;
+    if (!await _confirmarAprovacaoElaborador() || !mounted) return;
+    if (_aprovando) return;
+    setState(() => _aprovando = true);
+
+    try {
+      final projetoId = projetoBruto['id'].toString();
+      await _persistirCorrecoesDeRevisao(
+        projetoId,
+        pontosOriginais: resultado.pontosOriginais,
+        pontosRevisados: resultado.revisao.pontosPorChave,
+      );
+      final observacoes = resultado.revisao.observacoes;
+      await _projetoService.registrarHistoricoEAtualizarStatus(
+        projetoId,
+        novoStatus: StatusRelatorio.aprovadoElaborador,
+        novaEntrada: HistoryEntry(
+          usuario: widget.emailLogado,
+          dataHora: DateTime.now(),
+          campo: 'status',
+          valorAntigo: 'em_revisao',
+          valorNovo: 'aprovado_elaborador',
+          detalhes: {if (observacoes.isNotEmpty) 'observacoesRevisao': observacoes},
+        ),
+        exigirSincronizacao: true,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Relatório aprovado pelo elaborador. Aguardando aprovação do supervisor.'),
+          backgroundColor: Colors.green,
+        ),
+      );
+      await _carregarProjetos();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Falha ao aprovar relatório: $e'), backgroundColor: Colors.red),
+      );
+    } finally {
+      if (mounted) setState(() => _aprovando = false);
+    }
+  }
+
+  // 2ª instância: supervisor confere o documento exatamente como será emitido antes de aprovar e gerar o .docx.
+  Future<void> _revisarEAprovar(Map<String, dynamic> projetoBruto) async {
+    final resultado = await _abrirRevisao(projetoBruto);
+    if (resultado == null || !mounted) return;
+    final pontosOriginais = resultado.pontosOriginais;
+    final revisao = resultado.revisao;
     if (!await _confirmarAprovacaoIrreversivel() || !mounted) return;
     final conclusao = await _perguntarConclusao();
     if (conclusao == null) return;
@@ -470,7 +553,7 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
           usuario: widget.emailLogado,
           dataHora: DateTime.now(),
           campo: 'status',
-          valorAntigo: 'em_revisao',
+          valorAntigo: 'aprovado_elaborador',
           valorNovo: 'aprovado',
           detalhes: {
             'conclusao': {
@@ -501,23 +584,16 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
         return;
       }
 
-      final envioEmail = await _relatorioService.enviarRelatorioPorEmail(projetoId: projetoId);
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            envioEmail.enviado
-                ? 'Relatório aprovado, gerado e enviado por e-mail com sucesso!'
-                : 'Relatório aprovado e gerado. O e-mail não foi enviado: ${envioEmail.aviso ?? 'erro não informado'}.',
-          ),
-          backgroundColor: envioEmail.enviado ? Colors.green : Colors.orange,
+        const SnackBar(
+          content: Text('Relatório aprovado e gerado. Envio e download liberados.'),
+          backgroundColor: Colors.green,
         ),
       );
       await _mostrarAcoesRelatorio(
         projetoId: projetoId,
         localizacao: resultado.localizacao!,
         arquivo: resultado.arquivo,
-        emailJaEnviado: envioEmail.enviado,
       );
       await _carregarProjetos();
     } catch (e) {
@@ -594,7 +670,6 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
     required String projetoId,
     required String localizacao,
     required File? arquivo,
-    bool emailJaEnviado = false,
   }) async {
     if (!mounted) return;
     await showDialog<void>(
@@ -623,8 +698,8 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
                 ),
               );
             },
-            icon: Icon(emailJaEnviado ? Icons.forward_to_inbox_outlined : Icons.email_outlined),
-            label: Text(emailJaEnviado ? 'Reenviar e-mail' : 'Enviar e-mail'),
+            icon: const Icon(Icons.email_outlined),
+            label: const Text('Enviar e-mail'),
           ),
           TextButton(
             onPressed: () async {
@@ -734,12 +809,8 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.grey[50],
       appBar: AppBar(
         title: const Text('Projetos Realizados'),
-        backgroundColor: Colors.blue,
-        foregroundColor: Colors.white,
-        elevation: 0,
       ),
       body: _carregando
           ? const Center(child: CircularProgressIndicator())
@@ -783,14 +854,16 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
 
   Widget _buildLista(List<Map<String, dynamic>> projetos) {
     return ListView.builder(
-                      padding: const EdgeInsets.all(16),
+                      padding: Tela.paddingConteudo(context, vertical: 16),
                       itemCount: projetos.length,
                       itemBuilder: (context, index) {
                         final projeto = projetos[index];
                         final sincronizado = projeto['sincronizado'] == 1;
                         final status = projeto['status']?.toString();
-                        final podeAprovar = _temAcessoDeAprovacao && status == 'emRevisao';
+                        final podeAprovarElaborador = _podeAprovarComoElaborador && status == StatusRelatorio.emRevisao.name;
+                        final podeAprovar = _temAcessoDeAprovacao && status == StatusRelatorio.aprovadoElaborador.name;
                         final podeRegenerar = _temAcessoDeAprovacao && status == StatusRelatorio.aprovado.name;
+                        final carregando = const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2));
                         return Card(
                           child: ListTile(
                             leading: Icon(
@@ -802,20 +875,22 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
                               '${projeto['tipoProjeto'] ?? '-'} · Área: ${(projeto['area'] ?? '').toString().isEmpty ? '-' : projeto['area']} · '
                               '${_formatarData(projeto['dataCriacao']?.toString())} · ${_rotuloStatus(status)}',
                             ),
-                            trailing: podeAprovar
+                            trailing: podeAprovarElaborador
                               ? IconButton(
-                                    icon: _aprovando
-                                        ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                                        : const Icon(Icons.task_alt, color: Colors.green),
-                                    tooltip: 'Revisar resultados e aprovar',
+                                    icon: _aprovando ? carregando : const Icon(Icons.rule, color: Colors.orange),
+                                    tooltip: 'Revisar e aprovar (elaborador)',
+                                    onPressed: _aprovando ? null : () => _revisarEAprovarComoElaborador(projeto),
+                                  )
+                              : podeAprovar
+                              ? IconButton(
+                                    icon: _aprovando ? carregando : const Icon(Icons.task_alt, color: Colors.green),
+                                    tooltip: 'Revisar e aprovar (supervisor)',
                                     onPressed: _aprovando ? null : () => _revisarEAprovar(projeto),
                                   )
                               : podeRegenerar
                                 ? IconButton(
-                                  icon: _aprovando
-                                    ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                                    : const Icon(Icons.refresh, color: Colors.blue),
-                                  tooltip: 'Gerar relatório novamente',
+                                  icon: _aprovando ? carregando : const Icon(Icons.download_outlined, color: AppCores.azul),
+                                  tooltip: 'Baixar / enviar relatório',
                                   onPressed: _aprovando ? null : () => _regenerarRelatorio(projeto),
                                   )
                                 : const Icon(Icons.chevron_right),

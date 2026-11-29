@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'app_theme.dart';
 import 'package:camera/camera.dart'; // Usado para a webcam no Windows
 import 'package:mobile_scanner/mobile_scanner.dart' as mobile; // Usado para o mobile
 
@@ -150,7 +151,7 @@ class _QrCodeScannerPageState extends State<QrCodeScannerPage> with WidgetsBindi
             _mostrarDigitacaoManual = !_mostrarDigitacaoManual;
           });
         },
-        backgroundColor: _mostrarDigitacaoManual ? Colors.green : Colors.blue,
+        backgroundColor: _mostrarDigitacaoManual ? Colors.green : AppCores.azul,
         icon: Icon(_mostrarDigitacaoManual ? Icons.videocam : Icons.edit, color: Colors.white),
         label: Text(
           _mostrarDigitacaoManual ? 'Usar Câmera / Webcam' : 'Digitar Código Manual',
@@ -192,7 +193,7 @@ class _QrCodeScannerPageState extends State<QrCodeScannerPage> with WidgetsBindi
                 },
               )
             else
-              const Center(child: CircularProgressIndicator(color: Colors.blue)),
+              const Center(child: CircularProgressIndicator(color: AppCores.azul)),
 
             // Máscara guia visual centralizada (Aparece para Windows e Mobile quando a câmera está aberta)
             Center(
@@ -243,7 +244,7 @@ class _QrCodeScannerPageState extends State<QrCodeScannerPage> with WidgetsBindi
                           children: [
                             Icon(
                               _isWindows ? Icons.desktop_windows : Icons.phone_android, 
-                              color: Colors.blue
+                              color: AppCores.azul
                             ),
                             const SizedBox(width: 8),
                             Text(
@@ -283,7 +284,7 @@ class _QrCodeScannerPageState extends State<QrCodeScannerPage> with WidgetsBindi
                                   _retornarCodigo(_manualController.text);
                                 }
                               },
-                              style: ElevatedButton.styleFrom(backgroundColor: Colors.blue),
+                              style: ElevatedButton.styleFrom(backgroundColor: AppCores.azul),
                               child: const Text('Confirmar Ativo', style: TextStyle(color: Colors.white)),
                             ),
                           ],

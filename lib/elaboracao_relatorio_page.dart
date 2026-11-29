@@ -2,10 +2,9 @@
 // Etapa de "elaboração" (redator/admin): monta a estrutura do relatório antes de ir a campo —
 // empresa, sistema, área, máquinas, salas/filtros e ensaios — para que o técnico receba
 // o relatório já pré-preenchido, restando apenas registrar os resultados de campo.
-import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'app_theme.dart';
 import 'auth_service.dart';
 import 'database_helper.dart';
 import 'criterios_contagem.dart';
@@ -28,6 +27,7 @@ import 'teste_catalogo_service.dart';
 import 'validadores.dart';
 import 'limite_observacoes.dart';
 import 'norma_calculo_service.dart';
+import 'regras_analises.dart';
 import 'regras_pesagem.dart';
 
 class ElaboracaoRelatorioPage extends StatefulWidget {
@@ -70,10 +70,6 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
 
   Map<String, TesteCatalogoModel> _catalogoTestes = {};
   final Map<String, TextEditingController> _resumoControllers = {};
-
-  // Painel de pré-visualização só em telas de desktop/web.
-  static bool get _plataformaComPreviewLateral =>
-      kIsWeb || Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   final _formKeyEmpresaRapida = GlobalKey<FormState>();
   final _cnpjRapidoController = TextEditingController();
@@ -181,7 +177,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                   const SizedBox(height: 20),
                   ElevatedButton(
                     onPressed: _salvarNovaEmpresaRapido,
-                    style: ElevatedButton.styleFrom(backgroundColor: Colors.blue, padding: const EdgeInsets.symmetric(vertical: 14)),
+                    style: ElevatedButton.styleFrom(backgroundColor: AppCores.azul, padding: const EdgeInsets.symmetric(vertical: 14)),
                     child: const Text('Salvar Empresa', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
                   ),
                   const SizedBox(height: 24),
@@ -347,6 +343,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                       children: [
                         Expanded(
                           child: DropdownButtonFormField<GrauSala>(
+                            isExpanded: true,
                             initialValue: grauSelecionado,
                             decoration: const InputDecoration(labelText: 'Grau'),
                             items: GrauSala.values
@@ -358,6 +355,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: DropdownButtonFormField<String>(
+                            isExpanded: true,
                             initialValue: handlingUnitIdSelecionado,
                             decoration: const InputDecoration(labelText: 'Máquina que atende'),
                             items: _handlingUnits
@@ -391,6 +389,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                             children: [
                               Expanded(
                                 child: DropdownButtonFormField<String>(
+                                  isExpanded: true,
                                   key: ValueKey('maquina-adicional-$i-${idsAdicionais[i]}'),
                                   initialValue: idsAdicionais[i],
                                   decoration: InputDecoration(labelText: 'Máquina adicional ${i + 1}'),
@@ -468,7 +467,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                         });
                         Navigator.of(context).pop();
                       },
-                      style: ElevatedButton.styleFrom(backgroundColor: Colors.blue, padding: const EdgeInsets.symmetric(vertical: 14)),
+                      style: ElevatedButton.styleFrom(backgroundColor: AppCores.azul, padding: const EdgeInsets.symmetric(vertical: 14)),
                       child: const Text('Adicionar', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
                     ),
                     const SizedBox(height: 24),
@@ -531,7 +530,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                         });
                         Navigator.of(context).pop();
                       },
-                      style: ElevatedButton.styleFrom(backgroundColor: Colors.blue, padding: const EdgeInsets.symmetric(vertical: 14)),
+                      style: ElevatedButton.styleFrom(backgroundColor: AppCores.azul, padding: const EdgeInsets.symmetric(vertical: 14)),
                       child: const Text('Adicionar', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
                     ),
                     const SizedBox(height: 24),
@@ -573,6 +572,9 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
 
   bool get _ehHvac => _tipoProjetoSelecionado == EnsaioModel.tipoHvac;
   bool get _ehFluxoLaminar => _tipoProjetoSelecionado == EnsaioModel.tipoFluxoLaminar;
+
+  /// Nitrogênio, Ar Comprimido e Ar Climatizado: pontos de amostragem e parâmetros por ensaio.
+  bool get _ehAnalises => RegrasAnalises.usaPontosAmostragem(_tipoProjetoSelecionado);
 
   /// Tipos cujo modelo do cliente tem tabelas por filtro: os filtros (tipo, dimensões e quantidade)
   /// são cadastrados no equipamento e avaliação, velocidade e integridade são feitas por filtro.
@@ -658,6 +660,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
 
   /// Ensaios cuja quantidade de pontos é definida na elaboração (sem máximo).
   bool _exigePontos(TipoEnsaio tipo) => switch (tipo) {
+        _ when RegrasAnalises.ehAnalise(tipo) => false,
         TipoEnsaio.recuperacaoParticulas ||
         TipoEnsaio.quedaEnergia ||
         TipoEnsaio.visualizacaoFluxo ||
@@ -967,6 +970,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                 SizedBox(
                   width: 190,
                   child: DropdownButtonFormField<String>(
+                    isExpanded: true,
                     key: ValueKey('${sala.id}-classe-$estado'),
                     initialValue: ClassificacaoContagem.opcoes.contains(classe) ? classe : null,
                     decoration: InputDecoration(labelText: 'Classificação ($rotuloEstado)', isDense: true),
@@ -1076,7 +1080,9 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
             onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'estado', valor),
           ),
         ),
-      if (tipo != TipoEnsaio.contagemParticulas && !(tipo == TipoEnsaio.velocidadeFluxo && (_temCriterioVelocidade || _ehCapela)))
+      if (tipo != TipoEnsaio.contagemParticulas &&
+          !RegrasAnalises.ehAnalise(tipo) &&
+          !(tipo == TipoEnsaio.velocidadeFluxo && (_temCriterioVelocidade || _ehCapela)))
         _campoTexto(
           chave: '${sala.id}-${tipo.name}-criterio',
           rotulo: 'Critério',
@@ -1112,9 +1118,198 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
           Wrap(spacing: 8, runSpacing: 8, children: campos),
           if (tipo == TipoEnsaio.contagemParticulas) ..._camposContagem(sala, configuracao),
           if (tipo == TipoEnsaio.velocidadeFluxo && _ehCapela) _editorAberturas(sala),
+          if (RegrasAnalises.ehAnalise(tipo)) _editorParametros(sala, tipo),
         ],
       ),
     );
+  }
+
+  /// Parâmetros de um ensaio por análise: marcados por padrão, com o critério do relatório do cliente editável.
+  Widget _editorParametros(SalaModel sala, TipoEnsaio tipo) {
+    final catalogo = RegrasAnalises.padroes[tipo] ?? const <ParametroAnalise>[];
+    final escolhidos = {for (final p in RegrasAnalises.parametros(sala, tipo)) p.chave: p};
+    void salvar(Map<String, ParametroAnalise> novos) => _atualizarConfiguracaoEnsaio(sala, tipo, 'parametros', [
+          for (final p in catalogo)
+            if (novos.containsKey(p.chave)) novos[p.chave]!.toConfiguracao(),
+        ]);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Parâmetros analisados (desmarque os que não serão feitos)',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+        for (final padrao in catalogo)
+          Builder(builder: (_) {
+            final atual = escolhidos[padrao.chave];
+            void alterar(Map<String, dynamic> campos) =>
+                salvar({...escolhidos, padrao.chave: (atual ?? padrao).comConfiguracao(campos)});
+            return Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 320,
+                    child: CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      value: atual != null,
+                      title: Text(padrao.calculado ? '${padrao.rotulo} — calculada' : padrao.rotulo),
+                      onChanged: (marcado) => salvar(
+                          marcado == true ? {...escolhidos, padrao.chave: padrao} : ({...escolhidos}..remove(padrao.chave))),
+                    ),
+                  ),
+                  if (atual != null) ...[
+                    FilterChip(
+                      label: const Text('Informativo'),
+                      selected: atual.informativo,
+                      onSelected: (selecionado) => alterar({'informativo': selecionado}),
+                    ),
+                    if (!atual.informativo && atual.qualitativo)
+                      _campoTexto(
+                        chave: '${sala.id}-${tipo.name}-${padrao.chave}-esperado',
+                        rotulo: 'Resultado exigido',
+                        dica: 'Ex.: Ausente',
+                        valorInicial: atual.esperado,
+                        largura: 170,
+                        onChanged: (valor) => alterar({'esperado': valor.trim()}),
+                      ),
+                    if (!atual.informativo && !atual.qualitativo)
+                      for (final (campo, rotulo, valor) in [
+                        ('minimo', 'Mín.', atual.minimo),
+                        ('maximo', padrao.maximoEstrito ? 'Máx. (menor que)' : 'Máx.', atual.maximo),
+                      ])
+                        _campoTexto(
+                          chave: '${sala.id}-${tipo.name}-${padrao.chave}-$campo',
+                          rotulo: rotulo,
+                          valorInicial: valor,
+                          numerico: true,
+                          largura: 130,
+                          sufixo: atual.unidade.isEmpty ? null : atual.unidade,
+                          onChanged: (texto) => alterar({campo: texto.trim()}),
+                        ),
+                  ],
+                ],
+              ),
+            );
+          }),
+      ],
+    );
+  }
+
+  /// Pontos de amostragem do sistema (nome/TAG e nº da amostra); no Ar Climatizado, o ponto externo de referência.
+  Widget _secaoPontosAmostragem() {
+    if (!_ehAnalises || _salas.isEmpty) return const SizedBox.shrink();
+    final sala = _salas.first;
+    final comExterno = RegrasAnalises.temPontoExterno(_tipoProjetoSelecionado);
+    final pontos = [
+      for (final p in (sala.configEnsaios['equipamento']?[RegrasAnalises.chavePontos] as List?) ?? const [])
+        if (p is Map) Map<String, dynamic>.from(p),
+    ];
+    void salvar(List<Map<String, dynamic>> novos) => _substituirSala(sala.copyWith(configEnsaios: {
+          ...sala.configEnsaios,
+          'equipamento': {...?sala.configEnsaios['equipamento'], RegrasAnalises.chavePontos: novos},
+        }));
+    void alterar(int i, String campo, dynamic valor) =>
+        salvar([for (var j = 0; j < pontos.length; j++) j == i ? {...pontos[j], campo: valor} : pontos[j]]);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Pontos de amostragem', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        Text(
+          comExterno
+              ? 'Informe cada ponto (local) e o nº da amostra. Marque o ponto externo de referência (ar exterior), '
+                  'usado na Relação I/E: ele mede só fungos e CO₂.'
+              : 'Informe cada ponto (TAG) e o nº da amostra.',
+          style: const TextStyle(fontSize: 12, color: Colors.grey),
+        ),
+        for (var i = 0; i < pontos.length; i++)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                // A chave inclui o tamanho da lista para recarregar os valores depois de remover uma linha.
+                _campoTexto(
+                  chave: '${sala.id}-amostragem-$i-ponto-${pontos.length}',
+                  rotulo: comExterno ? 'Local' : 'Ponto (TAG)',
+                  dica: comExterno ? 'Ex.: Sala de Operações' : 'Ex.: PTN-356',
+                  valorInicial: pontos[i]['ponto']?.toString(),
+                  largura: 240,
+                  onChanged: (valor) => alterar(i, 'ponto', valor.trim()),
+                ),
+                _campoTexto(
+                  chave: '${sala.id}-amostragem-$i-amostra-${pontos.length}',
+                  rotulo: 'Nº da amostra',
+                  valorInicial: pontos[i]['amostra']?.toString(),
+                  largura: 160,
+                  onChanged: (valor) => alterar(i, 'amostra', valor.trim()),
+                ),
+                if (comExterno)
+                  FilterChip(
+                    label: const Text('Ponto externo'),
+                    selected: pontos[i]['externo'] == true,
+                    // Um único ponto externo: marcar um desmarca os demais.
+                    onSelected: (marcado) => salvar([
+                      for (var j = 0; j < pontos.length; j++)
+                        {...pontos[j], 'externo': j == i ? marcado : (!marcado && pontos[j]['externo'] == true)},
+                    ]),
+                  ),
+                IconButton(
+                  tooltip: 'Remover ponto',
+                  icon: const Icon(Icons.delete_outline, color: Colors.red),
+                  onPressed: () => salvar([...pontos]..removeAt(i)),
+                ),
+              ],
+            ),
+          ),
+        TextButton.icon(
+          onPressed: () => salvar([...pontos, {'ponto': '', 'amostra': ''}]),
+          icon: const Icon(Icons.add),
+          label: const Text('Adicionar ponto'),
+        ),
+        const SizedBox(height: 20),
+      ],
+    );
+  }
+
+  String? _validarAnalises() {
+    final sala = _salas.first;
+    final pontos = RegrasAnalises.pontos(sala);
+    if (pontos.isEmpty) return 'Cadastre pelo menos um ponto de amostragem.';
+    if (pontos.any((p) => p.ponto.isEmpty)) return 'Informe o nome (TAG/local) de cada ponto de amostragem.';
+    if (pontos.map((p) => p.ponto.toLowerCase()).toSet().length != pontos.length) {
+      return 'Há pontos de amostragem com o mesmo nome.';
+    }
+    if (pontos.every((p) => p.externo)) return 'Cadastre pelo menos um ponto de amostragem interno.';
+    for (final tipo in EnsaioModel.catalogoPadrao().map((e) => e.tipo).where(_ensaiosSelecionados.contains)) {
+      if (!RegrasAnalises.ehAnalise(tipo)) continue;
+      final nome = _nomeEnsaio(tipo);
+      final parametros = RegrasAnalises.parametros(sala, tipo);
+      if (parametros.isEmpty) return 'Escolha pelo menos um parâmetro de $nome.';
+      for (final p in parametros) {
+        if (p.informativo || p.qualitativo) continue;
+        if ([p.minimo, p.maximo].any((limite) => limite.isNotEmpty && RegrasAnalises.numero(limite) == null)) {
+          return 'Use números no critério de ${p.nome} ($nome).';
+        }
+        final minimo = RegrasAnalises.numero(p.minimo);
+        final maximo = RegrasAnalises.numero(p.maximo);
+        if (minimo != null && maximo != null && minimo > maximo) {
+          return 'O mínimo não pode ser maior que o máximo em ${p.nome} ($nome).';
+        }
+      }
+      if (parametros.any((p) => p.chave == RegrasAnalises.chaveRelacaoIE)) {
+        if (!parametros.any((p) => p.chave == RegrasAnalises.chaveFungos)) {
+          return 'A Relação I/E usa a contagem de fungos: marque também Fungos em $nome.';
+        }
+        if (!pontos.any((p) => p.externo)) return 'Marque o ponto externo de referência para calcular a Relação I/E.';
+      }
+    }
+    return null;
   }
 
   /// Filtros do equipamento (um ponto de avaliação e de integridade por unidade; a velocidade
@@ -1143,6 +1338,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
           SizedBox(
           width: 260,
           child: DropdownButtonFormField<String>(
+            isExpanded: true,
             key: ValueKey('${sala.id}-tipoFluxo'),
             initialValue: _tipoFluxoDe(sala),
             decoration: const InputDecoration(labelText: 'Tipo de fluxo', isDense: true),
@@ -1166,6 +1362,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                 SizedBox(
                   width: 170,
                   child: DropdownButtonFormField<TipoFiltro>(
+                    isExpanded: true,
                     key: ValueKey('${filtros[i].id}-classe'),
                     initialValue: filtros[i].tipo,
                     decoration: InputDecoration(labelText: 'Filtro F${i + 1}', isDense: true),
@@ -1253,6 +1450,10 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
     if (_ehHvac && _handlingUnits.isEmpty) return 'Adicione pelo menos uma máquina.';
     if (_ehHvac && _salas.isEmpty) return 'Adicione pelo menos uma sala.';
     if (_ensaiosSelecionados.isEmpty) return 'Selecione pelo menos um ensaio.';
+    if (_ehAnalises) {
+      final erroAnalises = _validarAnalises();
+      if (erroAnalises != null) return erroAnalises;
+    }
 
     const ensaiosPorFiltro = {TipoEnsaio.avaliacaoFiltragem, TipoEnsaio.velocidadeFluxo, TipoEnsaio.integridadeFiltros};
     if (_temFiltrosNoEquipamento && _ensaiosSelecionados.any(ensaiosPorFiltro.contains)) {
@@ -1363,6 +1564,17 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
   /// (mesmo que o elaborador não tenha mudado o padrão "vertical"); na Capela e na Amostragem o ruído é sem estado.
   SalaModel _equipamentoParaSalvar() {
     final equipamento = _salas.first;
+    if (_ehAnalises) {
+      // Grava os parâmetros (e critérios) usados, mesmo quando o elaborador manteve os padrões.
+      return equipamento.copyWith(nome: _sistemaSelecionado!.nome, configEnsaios: {
+        ...equipamento.configEnsaios,
+        for (final tipo in _ensaiosSelecionados.where(RegrasAnalises.ehAnalise))
+          tipo.name: {
+            ...?equipamento.configEnsaios[tipo.name],
+            'parametros': [for (final p in RegrasAnalises.parametros(equipamento, tipo)) p.toConfiguracao()],
+          },
+      });
+    }
     return equipamento.copyWith(
       nome: _sistemaSelecionado!.nome,
       configEnsaios: _ehFluxoLaminar
@@ -1558,7 +1770,9 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
   }
 
   // Largura mínima para mostrar a pré-visualização ao lado do formulário (tablet deitado, desktop).
-  static const double _larguraMinimaPreviewLateral = 900;
+  // Pré-visualização ao lado do formulário só quando há largura para os dois (computador ou
+  // tablet deitado); em telas menores ela abre pelo botão "Pré-visualizar".
+  static const double _larguraMinimaPreviewLateral = 1000;
 
   void _abrirPreviewEmTelaCheia() {
     Navigator.of(context).push(
@@ -1566,8 +1780,6 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
         builder: (_) => Scaffold(
           appBar: AppBar(
             title: const Text('Pré-visualização do relatório'),
-            backgroundColor: Colors.blue,
-            foregroundColor: Colors.white,
           ),
           backgroundColor: Colors.grey[200],
           body: SingleChildScrollView(padding: const EdgeInsets.all(16), child: _buildPreviewLateral()),
@@ -1580,14 +1792,10 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
     final formulario = _buildFormulario();
     return LayoutBuilder(
       builder: (context, restricoes) {
-        final lateral = _plataformaComPreviewLateral || restricoes.maxWidth >= _larguraMinimaPreviewLateral;
+        final lateral = restricoes.maxWidth >= _larguraMinimaPreviewLateral;
     return Scaffold(
-      backgroundColor: Colors.grey[50],
       appBar: AppBar(
         title: const Text('Elaboração do Relatório'),
-        backgroundColor: Colors.blue,
-        foregroundColor: Colors.white,
-        elevation: 0,
             actions: [
               // Celular/tablet em pé: a pré-visualização abre em outra tela.
               if (!lateral && !_carregando)
@@ -1641,7 +1849,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Empresa Cliente', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      Expanded(child: const Text('Empresa Cliente', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
                       TextButton.icon(
                         onPressed: _abrirModalNovaEmpresa,
                         icon: const Icon(Icons.add, size: 16),
@@ -1650,6 +1858,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                     ],
                   ),
                   DropdownButtonFormField<String>(
+                    isExpanded: true,
                     initialValue: _cnpjSelecionado.isEmpty ? null : _cnpjSelecionado,
                     decoration: const InputDecoration(prefixIcon: Icon(Icons.business_center_outlined), hintText: 'Selecione a empresa'),
                     items: _empresas.map((e) => DropdownMenuItem(value: e.cnpj, child: Text(e.nomeFantasia))).toList(),
@@ -1664,6 +1873,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                   const SizedBox(height: 20),
                   const Text('Tipo de Projeto', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                   DropdownButtonFormField<String>(
+                    isExpanded: true,
                     initialValue: _cabineSemSubtipo ? EnsaioModel.tipoCabine : EnsaioModel.grupoDoTipo(_tipoProjetoSelecionado),
                     decoration: const InputDecoration(prefixIcon: Icon(Icons.category_outlined), hintText: 'Selecione o escopo do relatório'),
                     items: EnsaioModel.tiposDaElaboracao.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
@@ -1682,6 +1892,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                   if (_cabineSemSubtipo || EnsaioModel.grupoDoTipo(_tipoProjetoSelecionado) == EnsaioModel.tipoCabine) ...[
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
+                      isExpanded: true,
                       key: const ValueKey('subtipo-cabine'),
                       initialValue: EnsaioModel.subtiposCabine.containsKey(_tipoProjetoSelecionado) ? _tipoProjetoSelecionado : null,
                       decoration: const InputDecoration(labelText: 'Tipo de cabine', prefixIcon: Icon(Icons.inventory_2_outlined)),
@@ -1700,7 +1911,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Equipamento / Sistema', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      Expanded(child: const Text('Equipamento / Sistema', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
               Wrap(
                 children: [
                   if (_sistemaSelecionado != null && _sistemaSelecionado!.id.isNotEmpty)
@@ -1719,6 +1930,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
             ],
           ),
           DropdownButtonFormField<String>(
+            isExpanded: true,
             key: ValueKey('sistema-${_sistemas.length}-${_sistemaSelecionado?.id}'),
             initialValue: _sistemaSelecionado?.id.isEmpty ?? true ? null : _sistemaSelecionado!.id,
                     decoration: const InputDecoration(prefixIcon: Icon(Icons.dns_outlined), hintText: 'Ex.: Fluxo Laminar 1, HVAC 3'),
@@ -1746,7 +1958,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Máquinas (Handling Units)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      Expanded(child: const Text('Máquinas (Handling Units)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
                       TextButton.icon(
                         onPressed: _abrirModalNovaHandlingUnit,
                         icon: const Icon(Icons.add, size: 16),
@@ -1781,7 +1993,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Salas', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      Expanded(child: const Text('Salas', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
                       TextButton.icon(
                         onPressed: _abrirModalNovaSala,
                         icon: const Icon(Icons.add, size: 16),
@@ -1818,6 +2030,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
 
                   ],
           _secaoEquipamento(),
+          _secaoPontosAmostragem(),
                   const Text('Ensaios', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                   if (_tipoProjetoSelecionado == null)
                     const Padding(
@@ -1835,7 +2048,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                         contentPadding: EdgeInsets.zero,
                         value: selecionado,
                         title: Text(ensaio.nome),
-                        subtitle: Text('Ferramentas: ${ensaio.ferramentasNecessarias.join(', ')}'),
+                        subtitle: Text('Ferramentas: ${ensaio.ferramentasNecessarias.isEmpty ? '-' : ensaio.ferramentasNecessarias.join(', ')}'),
                         onChanged: (marcado) => setState(() {
                           if (marcado == true) {
                             _ensaiosSelecionados.add(ensaio.tipo);
@@ -1872,7 +2085,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
 
                   ElevatedButton(
                     onPressed: _salvando ? null : _salvarElaboracao,
-                    style: ElevatedButton.styleFrom(backgroundColor: Colors.blue, padding: const EdgeInsets.symmetric(vertical: 16)),
+                    style: ElevatedButton.styleFrom(backgroundColor: AppCores.azul, padding: const EdgeInsets.symmetric(vertical: 16)),
                     child: _salvando
                         ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
                         : const Text('Concluir Elaboração', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 16)),
@@ -1973,6 +2186,7 @@ class _EditorFiltrosState extends State<_EditorFiltros> {
             children: [
               Expanded(
                 child: DropdownButtonFormField<TipoFiltro>(
+                  isExpanded: true,
                   initialValue: linha.tipo,
                   decoration: const InputDecoration(labelText: 'Tipo de filtro', isDense: true),
                   items: TipoFiltro.values.map((t) => DropdownMenuItem(value: t, child: Text(t.rotulo))).toList(),

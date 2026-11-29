@@ -6,9 +6,9 @@ import 'handling_unit_model.dart';
 import 'history_entry_model.dart';
 import 'paralelismo_model.dart';
 
-// Fluxo de aprovação do relatório: elaboração -> campo -> revisão -> aprovação
-// (a geração do .docx final é disparada na transição para `aprovado`).
-enum StatusRelatorio { rascunho, prontoParaCampo, emRevisao, aprovado }
+// Fluxo de aprovação do relatório: elaboração -> campo -> revisão -> aprovação do elaborador
+// -> aprovação do supervisor (a geração do .docx final é disparada na transição para `aprovado`).
+enum StatusRelatorio { rascunho, prontoParaCampo, emRevisao, aprovadoElaborador, aprovado }
 
 class ProjetoModel {
   final String id; // ID único (CNPJ + Data/Hora)

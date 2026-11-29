@@ -82,15 +82,42 @@ graph TD
 3. Para cada ferramenta exigida: escaneia QR ou digita a TAG (`_processarValidacaoFerramenta` →
    `InstrumentoService.buscarPorTag`). A TAG deve começar com o prefixo esperado (`_prefixosPorTipo`).
    - Se a calibração estiver **válida**: segue.
-   - Se estiver **vencida**: supervisor/admin apenas informam o motivo do uso (sem código; fica no histórico com
-     método `privilegio_perfil`). O técnico solicita liberação por supervisor via TOTP online (`validarCodigoLiberacao`)
+   - Se estiver **vencida**: supervisor/admin apenas confirmam o uso em um diálogo (sem código nem motivo; fica no
+     histórico com método `privilegio_perfil`). O técnico solicita liberação por supervisor via TOTP online (`validarCodigoLiberacao`)
      ou via autorização offline assinada (`validarAutorizacaoOffline`) quando houver um `projetoId`.
      No modo offline, o técnico gera uma solicitação contextual; o supervisor assina com Ed25519 no
      próprio dispositivo e o técnico verifica a assinatura com a chave pública previamente sincronizada.
 4. Opcionalmente captura leituras de displays via OCR (`captura_ocr_page.dart`, ML Kit).
 5. `_criarProjetoFinal` (protegido contra duplo toque via `_salvandoProjeto`) grava o projeto como
    `rascunho` em `projetos` (Firestore + SQLite) e o envia para revisão. A emissão do Word ocorre
-   somente depois da aprovação irreversível pelo supervisor/admin.
+   somente depois das duas aprovações (ver abaixo).
+
+### 4.3.1 Aprovação em duas instâncias (`projetos_realizados_page.dart`)
+- `emRevisao` → **elaborador** (perfil redator, ou admin) revisa os resultados na mesma tela de revisão
+  (pode corrigir leituras) e aprova → `aprovadoElaborador` (histórico `valorNovo: aprovado_elaborador`).
+- `aprovadoElaborador` → **supervisor** (ou admin) revisa, confirma a aprovação irreversível e informa a
+  conclusão → `aprovado`; o .docx é gerado. O admin pode fazer as duas aprovações.
+- Envio por e-mail e download só ficam disponíveis com status `aprovado` (botão "Baixar / enviar relatório"
+  e diálogo "Relatório pronto"). O e-mail não é mais enviado automaticamente na aprovação.
+- `firestore.rules`: o redator só pode alterar `pontosLeitura`/`status`/`history` de um projeto em
+  `emRevisao`, levando-o no máximo a `aprovadoElaborador`; o técnico só grava status até `emRevisao`.
+  Ninguém (nem supervisor/admin) grava `aprovado` sem o projeto estar antes em `aprovadoElaborador`
+  (`transicaoDeAprovacaoValida`), e nenhum projeto é criado já aprovado.
+- As Functions de geração/e-mail (`carregarProjetoAprovado`) exigem `status == 'aprovado'`, perfil
+  supervisor/admin e, no histórico, a entrada `aprovado_elaborador` antes da `aprovado`
+  (`aprovadoEmDuasInstancias` em `functions/relatorio_documento.js`). Projetos aprovados antes das duas
+  instâncias não podem mais ser baixados/enviados.
+
+### 4.3.2 Layout e tema (`lib/app_theme.dart`)
+- `AppTheme.claro` (Material 3, cores da marca em `AppCores`) é o tema único: app bars, cartões, campos e
+  botões não devem definir cores próprias (exceto telas de câmera, com fundo escuro).
+- Responsividade: `Tela.paddingConteudo(context, larguraMaxima: ...)` centraliza o conteúdo rolável em
+  telas largas; `Tela.ehCompacta/ehLarga` usam os pontos de quebra 600/1024 px. O menu principal mostra
+  1/2/3 colunas por largura; o login mostra um painel da marca a partir de 900 px; a Elaboração mostra a
+  pré-visualização lateral a partir de 1000 px (abaixo disso, botão "Pré-visualizar").
+- Dropdowns usam `isExpanded: true` e campos de largura fixa ficam em `Wrap`, para não estourar em tablet.
+- `test/layout_responsivo_test.dart` renderiza login e menu (todos os perfis) em celular, tablet em pé/deitado
+  e computador e falha em qualquer overflow.
 
 ### 4.4 Geração de Relatório (`relatorio_service.dart`)
 - A aprovação chama `gerarRelatorioDocx` para os tipos Fluxo Laminar e Pesagem, enviando somente o
@@ -105,10 +132,10 @@ graph TD
   autenticação nunca entram no documento.
 
 ### 4.5 Envio por e-mail (`enviarRelatorioEmail`)
-- Depois de gerar o DOCX, o app chama a callable com apenas `projetoId`. O backend reconstrói o mesmo
+- Depois de gerar o DOCX, o envio é feito pelo botão "Enviar e-mail" do diálogo de ações (não há envio
+  automático). O app chama a callable com apenas `projetoId`. O backend reconstrói o mesmo
   anexo a partir do Firestore, valida o domínio do solicitante e envia ao e-mail do usuário autenticado.
-- O diálogo de ações também permite enviar ou reenviar o relatório depois da aprovação, caso o SMTP
-  ainda estivesse indisponível no primeiro envio.
+- O diálogo de ações também permite reenviar o relatório depois da aprovação ("Baixar / enviar relatório").
 - O transporte atual é SMTP Gmail (`smtp.gmail.com:465`, remetente padrão
   `djmikenapoleao@gmail.com`) usando Nodemailer. A app password fica exclusivamente no Secret Manager,
   no segredo `SMTP_APP_PASSWORD`.
@@ -159,6 +186,8 @@ Ajustes da reunião de 2026-10-29 com a cliente.
   | `velocidadeMin`, `velocidadeMax`, `desvioMax` | critério da velocidade (Fluxo Laminar, Pesagem, CSB): média mín./máx. em m/s e DPR máx. em %. Ausente = 0,36 / 0,54 / 15; apagado = sem limite daquele lado |
   | `tipoFumaca`, `sentidoFluxo` | visualização (Pesagem e Fluxo Laminar; o horizontal não usa) |
   | `equipamento.tipoFluxo` | Fluxo Laminar: `vertical` (padrão), `horizontal` ou `modulado` (chave `equipamento`, não é um ensaio) |
+  | `equipamento.pontosAmostragem` | Nitrogênio, Ar Comprimido e Ar Climatizado: `[{ponto, amostra, externo}]` (nome/TAG, nº da amostra; `externo` = ponto de referência do Ar Climatizado) |
+  | `parametros` | ensaios por análise: parâmetros escolhidos `[{chave, minimo, maximo, esperado, informativo}]` (gravados ao salvar; ausente = todos os do catálogo) |
 
 - **Filtros cadastrados no equipamento (Fluxo Laminar, CSB e Pesagem):** o equipamento guarda os filtros
   em `SalaModel.filtros` (classe H13/H14, dimensões e quantidade), cadastrados na seção "Equipamento" da
@@ -175,6 +204,19 @@ Ajustes da reunião de 2026-10-29 com a cliente.
   repouso/operação (`estado: unico`, gravado ao salvar a elaboração). O modelo `capela_de_exausto.docx` ainda tem
   a coluna "Estado" da tabela de ruído, que sai com "-".
 - A Indução de Contaminação vale para CSB e Fluxo Laminar.
+- **Nitrogênio, Ar Comprimido e Ar Climatizado (análises por ponto de amostragem, 26/11/2026):** a elaboração
+  cadastra os pontos (nome/TAG e nº da amostra; no Ar Climatizado, um ponto externo de referência) e, em cada
+  ensaio, os parâmetros analisados com o critério editável (padrão = relatórios CCR-OUT26-002, CCR-OUT26-108 e
+  CCR-NOV26-057; "Informativo" = sem critério; qualitativos como Odor/Cor/Fungos patogênicos comparam o texto
+  exigido). Em campo há um valor por ponto × parâmetro (`RegrasAnalises.celulas`, rótulo "PTN-356 — Oxigênio
+  (ppm)"), digitado como texto (`<1`, `Ausente`; o número é o primeiro valor do texto). A conformidade é
+  automática; a Relação I/E (fungos do ponto ÷ fungos do externo, critério < 1,5) é calculada e não é digitada.
+  O ponto externo só mede os parâmetros com `noPontoExterno` (fungos e CO₂). Regras em `lib/regras_analises.dart`
+  com espelho em `functions/regras_analises.js` (mudar os dois juntos).
+  Ferramentas: Nitrogênio = Amostrador de Ar e Cromatógrafo Gasoso; Ar Comprimido = Cromatógrafo Gasoso. No Ar
+  Climatizado o relatório de referência não tem a tabela de instrumentos: Amostrador de Ar, Analisador de CO2,
+  Termohigrômetro e Termo-Anemômetro são provisórios e o Material Particulado ainda não exige ferramenta
+  (aguardando a cliente).
 
 - Limites da Contagem: `lib/criterios_contagem.dart` com espelho em `functions/criterios_contagem.js`
   (mesma tabela; mudar os dois juntos). Grau D em operação não tem limite na IN 35 (impresso "-").
@@ -200,7 +242,7 @@ Ajustes da reunião de 2026-10-29 com a cliente.
   no celular sem câmera há a mesma opção. "Acompanhado por" (quem acompanha pela empresa atendida) é
   informado pelo técnico na tela de Utilização e gravado no histórico (`campo: acompanhante`).
 - **Liberações:** Admin/Supervisor não usam o código do autenticador (ferramenta vencida, teste incompleto,
-  testes pendentes): só informam o motivo (`solicitarJustificativaUsoPrivilegiado`).
+  testes pendentes): apenas confirmam em um diálogo, sem motivo (`solicitarJustificativaUsoPrivilegiado`).
 - **Rascunho do ensaio em campo:** `execucao_ensaio_page.dart` guarda os valores digitados em
   `lib/rascunho_ensaio.dart` (um JSON por projeto/sala/ensaio, em `getApplicationSupportDirectory`) a cada
   alteração, restaura ao reabrir e apaga ao concluir/encerrar. Voltar com valores não concluídos pede
@@ -224,7 +266,7 @@ Ajustes da reunião de 2026-10-29 com a cliente.
   `garantirCodigoRelatorio` (`functions/index.js`), numa transação com o contador
   `contadores/relatorios_<dominio>_<AAAA-MM>`, e gravado em `projetos.codigoRelatorio` (a reemissão mantém o
   código). Projetos ainda sem código usam o formato antigo (CNPJ + data/hora). Revisado/Aprovado ficam em branco.
-- Cada anexo começa em página nova nos 6 modelos. "Acompanhado por" usa `{ACOMPANHANTE}` (com a data da
+- Cada anexo começa em página nova em todos os modelos. "Acompanhado por" usa `{ACOMPANHANTE}` (com a data da
   execução do anexo). No Registro de Assinaturas a equipe sai como "Celacanto Análises e Qualificações Ltda." e o
   acompanhante com a empresa atendida; a linha "Assinatura" fica em branco para assinatura manual.
 - O resultado geral de cada anexo tem a opção "( ) Informativo" (`{marca_info_<SUFIXO>}`), marcada quando o
@@ -241,6 +283,9 @@ Ajustes da reunião de 2026-10-29 com a cliente.
   | Cabine de Segurança Biológica | `csb` | `cabine_de_seguranca_biologica.docx` |
   | Capela de Exaustão | `capela` | `capela_de_exausto.docx` |
   | HVAC (salas limpas) | `hvac` | `salas_limpas_areas_produtivas.docx` |
+  | Nitrogênio | `nitrogenio` | `nitrogenio.docx` |
+  | Ar Comprimido | `ar_comprimido` | `ar_comprimido.docx` |
+  | Ar Climatizado | `ar_climatizado` | `ar_climatizado.docx` |
 
   "Cabine de Pesagem", "Cabine de Amostragem" e "Cabine de Segurança Biológica" contêm "cabine": a ordem dos
   testes na escolha do modelo importa. A ordem dos anexos de cada modelo fica em `ORDENS_DE_ANEXOS`.
@@ -264,7 +309,17 @@ Ajustes da reunião de 2026-10-29 com a cliente.
     `maximo` em Pa): um ponto de pressão e um de visualização por par. Ensaio novo `temperaturaUmidade`
     (temperatura em `valor05um`, umidade em `valor5um`; 15 a 30 °C e < 80 %UR, editáveis). Recuperação grava
     `tempoRecuperacao` (min, critério ≤ 15) no resultado e vale para todos os graus.
-- Padrão comum dos 5 modelos (verificado por teste): termo "Relatório", tabela Revisão `{#revisoes}`
+  - **Nitrogênio, Ar Comprimido e Ar Climatizado** (relatórios CCR-OUT26-002, CCR-OUT26-108 e CCR-NOV26-057,
+    convertidos para o padrão dos demais modelos a partir de `capela_de_exausto.docx`): definições, referências
+    e metodologia de cada relatório; tabela "Especificação dos Pontos de Amostragem" (`{#pontosAmostragem}` com
+    `{ponto}`, `{amostra}`, `{data}` e, no Ar Climatizado, `{tipo}`); um anexo por ensaio com proposta,
+    procedimento, imagem ilustrativa e a tabela "Resultados obtidos" (`{#linhas_<SUFIXO>}`: `{m_ponto}`,
+    `{m_amostra}` mesclados, `{parametro}`, `{criterio}`, `{resultado}`, `{conformidade}`); critérios do quadro de
+    testes em `{criterios_<SUFIXO>}`. O Ar Climatizado tem ainda "Avaliação por Amostra" na conclusão
+    (`{#conclusaoPontos}`: Aprovado/Reprovado/Informativo por ponto). Sufixos: `VIAVEIS`, `GASES`, `OLEO`,
+    `CONTAMINANTES`, `MICROBIOLOGIA`, `CO2`, `CONFORTO`, `PARTICULADO`. Os PDFs originais e a conversão em .docx
+    ficam em `docs/referencias_cliente/`.
+- Padrão comum dos modelos (verificado por teste): termo "Relatório", tabela Revisão `{#revisoes}`
   (preenchida em `index.js`), `{NOME DO CLIENTE}` no rodapé, Registro de Assinaturas com `{#participantes}`,
   conclusão com `{SUPERVISORS}`/`{SUPERVISORN}` e, em cada anexo, `{marca_conf_X}`, `{TECNICO}` e
   `{DATA EXECUCAO X}`.

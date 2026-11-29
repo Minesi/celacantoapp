@@ -2,6 +2,7 @@
 // Mockup visual do relatório (não é o .docx real): usado no painel lateral da elaboração e na
 // revisão de resultados antes da aprovação.
 import 'package:flutter/material.dart';
+import 'app_theme.dart';
 import 'criterios_contagem.dart';
 import 'ensaio_model.dart';
 import 'handling_unit_model.dart';
@@ -95,7 +96,7 @@ class PreviewRelatorioWidget extends StatelessWidget {
 
   Widget _titulo(String texto) => Padding(
         padding: const EdgeInsets.only(bottom: 6),
-        child: Text(texto, style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.blue)),
+        child: Text(texto, style: const TextStyle(fontWeight: FontWeight.bold, color: AppCores.azul)),
       );
 
   Widget _vazio(String texto) => Text(texto, style: const TextStyle(color: Colors.grey, fontStyle: FontStyle.italic));

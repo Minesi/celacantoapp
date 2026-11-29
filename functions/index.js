@@ -20,7 +20,7 @@ const totp = require("./totp");
 const liberacaoPolicy = require("./liberacao_policy");
 const offlineAuthorization = require("./offline_authorization");
 const { renderizarDocx } = require("./relatorio_docx");
-const { construirDocumento, extrairConclusao } = require("./relatorio_documento");
+const { construirDocumento, extrairConclusao, aprovadoEmDuasInstancias } = require("./relatorio_documento");
 const {
   aplicarMesclagemVertical,
   aplicarObservacoesPorAnexo,
@@ -350,6 +350,12 @@ async function carregarProjetoAprovado(projetoId, perfilSolicitante, emailSolici
   const projeto = { ...projetoSnapshot.data(), id: projetoId };
   if (projeto.status !== "aprovado") {
     throw new functions.https.HttpsError("failed-precondition", "O projeto precisa estar aprovado para gerar o relatorio.");
+  }
+  if (!aprovadoEmDuasInstancias(projeto)) {
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      "O relatorio precisa ser aprovado pelo elaborador e depois pelo supervisor."
+    );
   }
 
   const dominioSolicitante = String(

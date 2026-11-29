@@ -29,32 +29,27 @@ void main() {
     expect(await liberacaoFuture, isNull);
   });
 
-  testWidgets('supervisor/admin só informa o motivo, sem código do autenticador', (tester) async {
+  testWidgets('supervisor/admin só confirmam, sem motivo nem código', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: SizedBox.shrink())));
 
     final liberacaoFuture = solicitarJustificativaUsoPrivilegiado(
       context: tester.element(find.byType(SizedBox)),
       titulo: 'Validade Expirada',
       mensagem: 'Calibração vencida.',
-      usuarioUid: 'uid-admin',
-      usuarioNome: 'Admin',
-      usuarioEmail: 'admin@empresa.com',
+      usuarioUid: 'uid-sup',
+      usuarioNome: 'Supervisor',
+      usuarioEmail: 'sup@empresa.com',
       justificativa: 'Uso da ferramenta CP-001 com calibração vencida.',
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Código do autenticador'), findsNothing);
-    await tester.tap(find.text('Confirmar uso'));
-    await tester.pump();
-    expect(find.text('Informe o motivo para continuar.'), findsOneWidget);
-
-    await tester.enterText(find.byType(TextField), 'Ensaio urgente');
+    expect(find.byType(TextField), findsNothing);
     await tester.tap(find.text('Confirmar uso'));
     await tester.pumpAndSettle();
 
     final liberacao = await liberacaoFuture;
     expect(liberacao?.metodo, 'privilegio_perfil');
-    expect(liberacao?.supervisorUid, 'uid-admin');
-    expect(liberacao?.justificativa, contains('Ensaio urgente'));
+    expect(liberacao?.supervisorUid, 'uid-sup');
+    expect(liberacao?.justificativa, contains('CP-001'));
   });
 }
