@@ -1,9 +1,12 @@
-"""Gera docs/Manual_Utilizacao_Completo.docx a partir do Markdown do manual (com as imagens).
+"""Gera um .docx a partir de um manual em Markdown (com as imagens).
 
-Uso (na raiz do projeto):  python scripts/gerar_manual_docx.py
+Uso (na raiz do projeto):
+  python scripts/gerar_manual_docx.py                      # docs/Manual_Utilizacao_Completo.md
+  python scripts/gerar_manual_docx.py docs/OUTRO_MANUAL.md # gera docs/OUTRO_MANUAL.docx
 Requer: pip install python-docx
 """
 import re
+import sys
 from pathlib import Path
 
 from docx import Document
@@ -13,8 +16,8 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
 RAIZ = Path(__file__).resolve().parent.parent
-ORIGEM = RAIZ / 'docs' / 'Manual_Utilizacao_Completo.md'
-DESTINO = RAIZ / 'docs' / 'Manual_Utilizacao_Completo.docx'
+ORIGEM = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else RAIZ / 'docs' / 'Manual_Utilizacao_Completo.md'
+DESTINO = ORIGEM.with_suffix('.docx')
 AZUL = RGBColor(0x0B, 0x53, 0x94)
 LARGURA_IMAGEM = Cm(16)
 
@@ -85,6 +88,8 @@ def main():
         doc.styles[f'Heading {nivel}'].font.color.rgb = AZUL
 
     linhas = ORIGEM.read_text(encoding='utf-8').splitlines()
+    # Manuais com fotos ficam melhores com cada capítulo numa página nova; os curtos, corridos.
+    quebrar_paginas = any(l.strip().startswith('![') for l in linhas)
     i = 0
     pular_sumario = False
     while i < len(linhas):
@@ -114,7 +119,7 @@ def main():
                 titulo = doc.add_heading(m.group(2), 0)
                 titulo.alignment = WD_ALIGN_PARAGRAPH.CENTER
             else:
-                if nivel == 2 and not m.group(2).startswith('1.'):
+                if quebrar_paginas and nivel == 2 and not m.group(2).startswith('1.'):
                     doc.add_page_break()
                 doc.add_heading(m.group(2), nivel - 1)
         elif imagem:

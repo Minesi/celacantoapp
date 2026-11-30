@@ -1,7 +1,7 @@
 ; Instalador do Celacanto Relatorios.
 ; Compile com o Inno Setup Compiler (ISCC.exe) depois de executar flutter build windows --release.
 #define AppName "Celacanto Relatorios"
-#define AppVersion "1.2.0"
+#define AppVersion "1.3.0"
 #define AppPublisher "Celacanto"
 #define AppExeName "celacantoapp.exe"
 

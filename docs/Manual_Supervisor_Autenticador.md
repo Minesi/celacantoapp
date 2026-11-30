@@ -47,7 +47,7 @@ Para o técnico validar a assinatura offline, o aparelho dele precisa ter feito 
 
 ## 5. Como liberar o técnico — com internet (código do autenticador)
 
-> **Supervisor/Admin usando a ferramenta vencida:** quando quem usa o app é um supervisor ou admin, **não é preciso código**. O app avisa que a calibração está vencida e pede apenas o **motivo do uso**, que fica registrado no histórico do projeto. O código abaixo vale para o **técnico**.
+> **Supervisor/Admin usando o app:** quando quem usa o app é um supervisor ou admin, **não é preciso código nem motivo** — para ferramenta vencida, ensaio encerrado incompleto ou relatório finalizado com testes pendentes, o app só pede uma **confirmação**, que fica registrada no histórico do projeto. O código abaixo vale para o **técnico**.
 
 Quando o técnico escanear uma ferramenta com calibração **vencida**, o app abre a tela de liberação excepcional.
 
