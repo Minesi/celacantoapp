@@ -533,6 +533,15 @@ function extrairConclusao(projeto) {
   return { cumpre, comentarios: texto(conclusao.comentarios) };
 }
 
+// Qualquer ensaio "Não conforme" torna a conclusão geral "Não cumpre", mesmo que o supervisor tenha
+// marcado "Cumpre" na emissão. Sem conclusão (null), nada muda.
+function conclusaoComResultados(conclusao, resultadosEnsaios) {
+  if (!conclusao) return conclusao;
+  const lista = Array.isArray(resultadosEnsaios) ? resultadosEnsaios : [];
+  const temNaoConforme = lista.some((resultado) => resultado && booleano(resultado.conforme) === false);
+  return temNaoConforme && conclusao.cumpre ? { ...conclusao, cumpre: false } : conclusao;
+}
+
 function usuarioPorEmail(usuariosPorEmail, email) {
   const chave = texto(email).trim().toLowerCase();
   return usuariosPorEmail && usuariosPorEmail[chave] ? usuariosPorEmail[chave] : {};
@@ -863,6 +872,7 @@ module.exports = {
   construirDocumento,
   extrairAprovacao,
   extrairConclusao,
+  conclusaoComResultados,
   formatarData,
   montarAssinaturas,
   pontosExigidos,

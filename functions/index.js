@@ -20,7 +20,7 @@ const totp = require("./totp");
 const liberacaoPolicy = require("./liberacao_policy");
 const offlineAuthorization = require("./offline_authorization");
 const { renderizarDocx } = require("./relatorio_docx");
-const { construirDocumento, extrairConclusao, aprovadoEmDuasInstancias } = require("./relatorio_documento");
+const { construirDocumento, extrairConclusao, conclusaoComResultados, aprovadoEmDuasInstancias } = require("./relatorio_documento");
 const {
   aplicarMesclagemVertical,
   aplicarObservacoesPorAnexo,
@@ -1002,7 +1002,7 @@ function aplicarPlaceholdersDeEnsaios(dados, projeto, contexto) {
     .filter(Boolean);
   const maquinas = maquinasDasSalas.length > 0 ? maquinasDasSalas : handlingUnits;
   const paralelismo = mapaNormalizado(projeto.paralelismo);
-  const conclusao = extrairConclusao(projeto);
+  const conclusao = conclusaoComResultados(extrairConclusao(projeto), resultadosEnsaios);
   Object.assign(dados, placeholdersDeResultados({
     pontosLeitura,
     resultadosEnsaios,

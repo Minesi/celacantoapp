@@ -204,7 +204,7 @@ class ProjetoService implements ExecucaoProjetoService {
       await _firestore
           .collection(FirestoreColecoes.projetos)
           .doc(projetoId)
-          .set({'history': historicoAtual}, SetOptions(merge: true));
+          .set({'history': FieldValue.arrayUnion([entrada.toMap()])}, SetOptions(merge: true));
       sincronizado = true;
     } catch (e) {
       debugPrint(
@@ -314,7 +314,11 @@ class ProjetoService implements ExecucaoProjetoService {
           .doc(projetoId)
           .set({
             'status': novoStatus.name,
-            'history': historicoAtual,
+            // arrayUnion acrescenta só a nova entrada ao histórico que já está no servidor. Enviar a
+            // lista local inteira falhava nas regras (historicoNaoReduzido) quando o aparelho do
+            // técnico tinha um histórico mais curto que o da nuvem, e o envio para revisão ficava
+            // salvo só no celular.
+            'history': FieldValue.arrayUnion([novaEntrada.toMap()]),
           }, SetOptions(merge: true));
       sincronizado = true;
     } catch (e) {

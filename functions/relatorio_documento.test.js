@@ -4,6 +4,7 @@ const {
   aprovadoEmDuasInstancias,
   construirDocumento,
   extrairConclusao,
+  conclusaoComResultados,
   pontosExigidos,
   rotulosDosPontos,
   situacao,
@@ -262,3 +263,13 @@ test("relatório de Fluxo Laminar (equipamento sem máquina, sala ou filtros) in
 function projectHistoryWithoutApproval(history) {
   return history.filter((entrada) => entrada.valorNovo !== "aprovado");
 }
+test("ensaio nao conforme torna a conclusao geral Nao cumpre", () => {
+  const cumpre = { cumpre: true, comentarios: "ok" };
+  assert.deepEqual(conclusaoComResultados(cumpre, [{ conforme: true }, { conforme: false }]), {
+    cumpre: false,
+    comentarios: "ok",
+  });
+  assert.deepEqual(conclusaoComResultados(cumpre, [{ conforme: true }]), cumpre);
+  assert.deepEqual(conclusaoComResultados(cumpre, []), cumpre);
+  assert.equal(conclusaoComResultados(null, [{ conforme: false }]), null);
+});
