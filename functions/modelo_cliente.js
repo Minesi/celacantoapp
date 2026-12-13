@@ -911,7 +911,8 @@ const ARQUIVOS_DE_TEMPLATE = Object.freeze({
 
 // Ordem dos anexos de cada modelo do cliente (condições {#ens_*} e numeração {anexo_*}).
 const ORDENS_DE_ANEXOS = Object.freeze({
-  capela: ["velocidade", "ruido", "luminosidade", "visualizacao", "calibracao", "assinaturas", "conclusao"],
+  capela: ["velocidade", "vazao", "ruido", "luminosidade", "pressao", "visualizacao", "calibracao", "assinaturas",
+    "conclusao"],
   csb: ["avaliacaoFiltragem", "velocidade", "integridade", "ruido", "luminosidade", "contagem", "visualizacao",
     "inducao", "calibracao", "assinaturas", "conclusao"],
   hvac: ["vazao", "perdaCarga", "integridade", "pressao", "visualizacao", "temperaturaUmidade", "contagem",
@@ -1009,16 +1010,19 @@ function placeholdersDosNovosModelos({ pontosLeitura = [], resultadosEnsaios = [
   saida.inducao_penetracao = inducao ? `${valorMedido(inducao)}%` : '-';
   saida.inducao_concentracao = inducao ? valorMedido(inducao, 'valor5um') : '-';
 
-  // HVAC, teste 1: vazão por difusor, total da sala e número de trocas por hora.
+  // HVAC (teste 1) e Capela: vazão por difusor, total da sala e número de trocas por hora.
+  // Na Capela a sala e o volume vêm da elaboração do ensaio (`local` e `volumeSala`).
   saida.vazaoDifusores = comMesclagem(listaSalas.flatMap((sala) => {
     const doSala = doTipo('vazaoInsuflacao', sala);
+    const configVazao = config(sala, 'vazaoInsuflacao');
     const valores = doSala.map((ponto) => numeroParaCalculo(valorPrimarioDoPonto(ponto))).filter((v) => v !== null);
     const total = valores.length ? valores.reduce((soma, v) => soma + v, 0) : null;
-    const volume = numeroParaCalculo(sala.volume);
+    const volume = numeroParaCalculo(sala.volume) || numeroParaCalculo(configVazao.volumeSala);
     const trocas = total !== null && volume ? total / volume : null;
-    const minimo = numeroParaCalculo(config(sala, 'vazaoInsuflacao').criterio);
+    const minimo = numeroParaCalculo(configVazao.criterio);
+    const local = valorTexto(configVazao.local) || valorTexto(sala.nome) || '-';
     return doSala.map((ponto, i) => ({
-      sala: valorTexto(sala.nome) || '-', difusor: String(i + 1), vazao: valorMedido(ponto),
+      sala: local, difusor: String(i + 1), vazao: valorMedido(ponto),
       total: formatado(total, 0), volume: formatado(volume), criterio: minimo === null ? '-' : `≥ ${formatado(minimo)}`,
       trocas: formatado(trocas, 0),
       resultado: trocas === null ? '-' : (minimo === null ? 'Informativo' : conformeOuNao(trocas >= minimo)),
@@ -1044,12 +1048,15 @@ function placeholdersDosNovosModelos({ pontosLeitura = [], resultadosEnsaios = [
   // HVAC, testes 4 e 5: pares de salas (sala de maior pressão → menor), definidos na elaboração.
   const pares = listaSalas.flatMap((sala) => listaNormalizada(config(sala, 'pressao').pares)
     .map((par, i) => ({ sala, par, i })));
-  saida.pressaoPares = pares.map(({ sala, par, i }) => {
+  // Capela: ambientes digitados na elaboração (maior → menor), um ponto por linha.
+  const ambientes = listaSalas.flatMap((sala) => listaNormalizada(config(sala, 'pressao').ambientes)
+    .map((par, i) => ({ sala, par, i })));
+  saida.pressaoPares = [...pares, ...ambientes].map(({ sala, par, i }) => {
     const ponto = doTipo('pressao', sala)[i];
     const valor = numeroParaCalculo(valorPrimarioDoPonto(ponto));
     const criterio = faixa(par.minimo, par.maximo);
     return {
-      maior: valorTexto(sala.nome) || '-', sentido: '→', menor: valorTexto(par.menor) || '-',
+      maior: valorTexto(par.maior) || valorTexto(sala.nome) || '-', sentido: '→', menor: valorTexto(par.menor) || '-',
       criterio: criterio.texto, valor: ponto ? valorMedido(ponto) : '-',
       resultado: valor === null ? '-' : conformeOuNao(criterio.atende(valor)),
     };

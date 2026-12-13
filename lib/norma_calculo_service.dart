@@ -45,6 +45,11 @@ class NormaCalculoService {
   static List<Map<String, dynamic>> paresDePressao(SalaModel sala) =>
       _listaDeMapas(sala.configEnsaios[TipoEnsaio.pressao.name]?['pares']);
 
+  /// Capela de Exaustão: ambientes do diferencial de pressão (`maior` → `menor`, `minimo`/`maximo` em Pa),
+  /// digitados na elaboração. Ficam fora de `pares` para não mudar a visualização do fluxo da capela.
+  static List<Map<String, dynamic>> ambientesDePressao(SalaModel sala) =>
+      _listaDeMapas(sala.configEnsaios[TipoEnsaio.pressao.name]?['ambientes']);
+
   static List<Map<String, dynamic>> _listaDeMapas(dynamic valor) => valor is List
       ? [
           for (final item in valor)
@@ -81,6 +86,8 @@ class NormaCalculoService {
         final pares = paresDePressao(sala).length;
         if (pares > 0) return pares;
         if (tipo == TipoEnsaio.visualizacaoFluxo) return 1;
+        final ambientes = ambientesDePressao(sala).length;
+        if (ambientes > 0) return ambientes;
       case TipoEnsaio.temperaturaUmidade:
         return pontosConfigurados > 0 ? pontosConfigurados : 1;
       case TipoEnsaio.velocidadeFluxo:
@@ -137,6 +144,10 @@ class NormaCalculoService {
     final pares = paresDePressao(sala);
     if ((tipo == TipoEnsaio.pressao || tipo == TipoEnsaio.visualizacaoFluxo) && pares.isNotEmpty) {
       return [for (final par in pares) '${sala.nome} → ${par['menor'] ?? '-'}'];
+    }
+    final ambientes = ambientesDePressao(sala);
+    if (tipo == TipoEnsaio.pressao && ambientes.isNotEmpty) {
+      return [for (final par in ambientes) '${par['maior'] ?? '-'} → ${par['menor'] ?? '-'}'];
     }
     if (tipo == TipoEnsaio.visualizacaoFluxo) return const ['Sentido do fluxo'];
     final aberturas = aberturasDoVisor(sala);

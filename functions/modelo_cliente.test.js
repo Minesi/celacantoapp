@@ -831,6 +831,43 @@ test("modelo da Capela mede a velocidade por abertura do visor, com critério e 
   assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
 });
 
+test("Capela também traz vazão (trocas pela sala da elaboração) e diferencial de pressão entre ambientes", () => {
+  const capela = {
+    id: "S1",
+    nome: "CAP 01",
+    volume: 0,
+    configEnsaios: {
+      vazaoInsuflacao: { pontos: "2", criterio: "20", local: "Laboratório", volumeSala: "100" },
+      pressao: { ambientes: [{ maior: "Laboratório", menor: "Corredor", minimo: "5", maximo: "" }] },
+    },
+  };
+  const pontosLeitura = [
+    ...serieDePontos("vazaoInsuflacao", 2, "1500"),
+    ...serieDePontos("pressao", 1, "8"),
+  ];
+  const dados = placeholdersDeResultados({ pontosLeitura, salas: [capela] });
+  // A primeira linha de cada sala abre a mesclagem vertical das colunas da sala.
+  const semMescla = (valor) => String(valor).replace("[[mescla:inicio]]", "");
+  const primeira = dados.vazaoDifusores[0];
+  assert.deepEqual(["m_sala", "vazao", "m_volume", "m_criterio", "m_trocas", "m_resultado"].map((c) => semMescla(primeira[c])),
+    ["Laboratório", "1500", "100", "≥ 20", "30", "Conforme"]);
+  assert.deepEqual(dados.pressaoPares.map((l) => [l.maior, l.menor, l.criterio, l.valor, l.resultado]), [
+    ["Laboratório", "Corredor", "> 5", "8", "Conforme"],
+  ]);
+  assert.deepEqual(dados.visualizacaoPares, []);
+  const { texto } = renderizarModeloCompleto("capela_de_exausto.docx", {
+    ...dados,
+    ...condicoesDoModelo("capela", {
+      ensaiosSelecionados: ["velocidadeFluxo", "vazaoInsuflacao", "nivelRuido", "luminosidade", "pressao", "visualizacaoFluxo"],
+    }),
+  });
+  assert.match(texto, /ANEXO 2 – VAZÃO DE INSUFLAÇÃO/);
+  assert.match(texto, /ANEXO 5 – DIFERENCIAL DE PRESSÃO/);
+  assert.match(texto, /ANEXO 6 – VISUALIZAÇÃO/);
+  assert.match(texto, /Corredor/);
+  assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
+});
+
 test("ruído da Capela sem estado gera uma linha por ponto, sem repetir por repouso/operação", () => {
   const capela = { id: "S1", nome: "CAP 01", configEnsaios: { nivelRuido: { pontos: "5", estado: "unico" } } };
   const pontosLeitura = serieDePontos("nivelRuido", 5, "65", { estado: "repouso" });

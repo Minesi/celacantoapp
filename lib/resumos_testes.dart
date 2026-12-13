@@ -28,6 +28,12 @@ class ResumosTestes {
       'unidirecional de ar atende à classificação de limpeza especificada em projeto, sendo realizada no(s) '
       'estado(s) ocupacional(is) “Em repouso” e/ou “Em operação”';
 
+  // Vazão e pressão: mesmos textos no HVAC e na Capela de Exaustão (lista da cliente de 13/12/2026).
+  static const String _vazao = 'Verificar a vazão de ar de insuflação no interior de cada sala. Utilizando a vazão '
+      'total da sala determina-se o número de troca / renovações de ar de cada sala limpa.';
+  static const String _pressao = 'Verificar a capacidade da instalação como um todo, em manter as diferenças de '
+      'pressão e o sentido de fluxo especificado em projeto.';
+
   static const String _visualizacaoSentido = 'Este teste é aplicado para visualizar o sentido do fluxo de ar';
 
   static const Map<TipoEnsaio, String> _cabine = {
@@ -75,20 +81,20 @@ class ResumosTestes {
     EnsaioModel.tipoCapelaExaustao: {
       TipoEnsaio.velocidadeFluxo: 'Este teste tem por finalidade determinar a velocidade média do ar de admissão '
           'através da abertura de acesso à área de trabalho',
+      TipoEnsaio.vazaoInsuflacao: _vazao,
+      TipoEnsaio.pressao: _pressao,
       TipoEnsaio.nivelRuido: _ruido,
       TipoEnsaio.luminosidade: 'Determinar o nível de intensidade e a uniformidade luminosa no interior da Capela '
           'de Exaustão no plano de trabalho',
       TipoEnsaio.visualizacaoFluxo: _visualizacaoSentido,
     },
     EnsaioModel.tipoHvac: {
-      TipoEnsaio.vazaoInsuflacao: 'Verificar a vazão de ar de insuflação no interior de cada sala. Utilizando a '
-          'vazão total da sala determina-se o número de troca / renovações de ar de cada sala limpa.',
+      TipoEnsaio.vazaoInsuflacao: _vazao,
       TipoEnsaio.perdaCargaFiltros:
           'Verificar se os filtros Hepa estão com sua perda de carga dentro da sua especificação.',
       TipoEnsaio.integridadeFiltros: 'Verificar se o sistema de filtragem está corretamente instalado;\n'
           'Verificar a ausência de vazamento relevante ao desempenho da limpeza da instalação.',
-      TipoEnsaio.pressao: 'Verificar a capacidade da instalação como um todo, em manter as diferenças de pressão '
-          'e o sentido de fluxo especificado em projeto.',
+      TipoEnsaio.pressao: _pressao,
       TipoEnsaio.visualizacaoFluxo: 'Verificar o sentido correto do fluxo de ar entre as salas classificadas',
       TipoEnsaio.temperaturaUmidade: 'Verificar a capacidade do Sistema de Tratamento de Ar em manter o nível de '
           'temperatura e umidade no interior de cada sala (ou zona) limpa de acordo com os valores especificados '

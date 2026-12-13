@@ -219,6 +219,11 @@ Ajustes da reunião de 2026-10-29 com a cliente.
   nem critério livre; o critério vem de cada abertura do visor) e o Nível de Ruído não é separado em
   repouso/operação (`estado: unico`, gravado ao salvar a elaboração). O modelo `capela_de_exausto.docx` ainda tem
   a coluna "Estado" da tabela de ruído, que sai com "-".
+  Desde a 1.3.1 a Capela também tem Vazão de Insuflação e Diferencial de Pressão (opcionais; o elaborador
+  marca só se o cliente pedir). Vazão: `pontos` (difusores), `criterio` (trocas/h), `local` (sala onde a capela
+  está) e `volumeSala` (m³, para o nº de trocas). Pressão: `configEnsaios.pressao.ambientes`
+  `[{maior, menor, minimo, maximo}]`, um ponto por linha (`NormaCalculoService.ambientesDePressao`). Ficam fora
+  de `pares` (os pares de salas do HVAC) para a visualização da capela continuar com um único ponto.
 - A Indução de Contaminação vale para CSB e Fluxo Laminar.
 - **Nitrogênio, Ar Comprimido e Ar Climatizado (análises por ponto de amostragem, 26/11/2026):** a elaboração
   cadastra os pontos (nome/TAG e nº da amostra; no Ar Climatizado, um ponto externo de referência) e, em cada
@@ -313,6 +318,8 @@ Ajustes da reunião de 2026-10-29 com a cliente.
     "Média Encontrada" (mesmo valor calculado).
   - **Capela:** velocidade por abertura do visor (`configEnsaios.velocidadeFluxo.aberturas`, com abertura %,
     área m², mínimo e máximo em m/s; 30% e 15% sugeridos). Os pontos se repetem em cada abertura.
+    Os anexos de Vazão e de Pressão foram copiados do modelo HVAC (mesmas tabelas `{#vazaoDifusores}` e
+    `{#pressaoPares}`); ordem: velocidade, vazão, ruído, luminosidade, pressão, visualização.
   - **CSB:** ensaio novo `inducaoContaminacao` (penetração no lado limpo em `valor05um`, concentração do lado
     sujo em `valor5um`; critério < 0,01%).
   - **Fluxo Laminar** (modelos FMU, FUV e FLH do cliente, 10/11/2026): anexo da Indução depois do paralelismo;
