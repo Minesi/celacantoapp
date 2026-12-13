@@ -22,7 +22,22 @@ void main() {
       TipoEnsaio.quedaEnergia.name: registro('quedaEnergia', 'Resumo antigo'),
     };
     expect(ResumosTestes.resumo(catalogo, EnsaioModel.tipoFluxoLaminar, TipoEnsaio.luminosidade), 'Resumo editado');
-    expect(ResumosTestes.resumo(catalogo, EnsaioModel.tipoFluxoLaminar, TipoEnsaio.inducaoContaminacao), '');
+    expect(ResumosTestes.resumo(catalogo, EnsaioModel.tipoFluxoLaminar, TipoEnsaio.inducaoContaminacao),
+        contains('contaminante liberado'));
+    expect(ResumosTestes.resumo(catalogo, EnsaioModel.tipoHvac, TipoEnsaio.inducaoContaminacao), '');
     expect(ResumosTestes.resumo(catalogo, EnsaioModel.tipoHvac, TipoEnsaio.quedaEnergia), 'Resumo antigo');
+  });
+
+  test('todo teste selecionável de cada tipo tem resumo padrão (exceto Queda de Energia, aguardando a cliente)', () {
+    final faltando = <String>[];
+    for (final tipoProjeto in EnsaioModel.tiposDeProjeto) {
+      for (final ensaio in EnsaioModel.catalogoDoTipo(tipoProjeto)) {
+        if (ensaio.tipo == TipoEnsaio.quedaEnergia) continue;
+        if (ResumosTestes.resumo(const {}, tipoProjeto, ensaio.tipo).trim().isEmpty) {
+          faltando.add('$tipoProjeto: ${ensaio.nome}');
+        }
+      }
+    }
+    expect(faltando, isEmpty);
   });
 }

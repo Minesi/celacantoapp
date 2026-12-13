@@ -1084,6 +1084,18 @@ function placeholdersDosNovosModelos({ pontosLeitura = [], resultadosEnsaios = [
   }), (linha) => linha.grupo, ['grandeza', 'criterio', 'media', 'resultado']);
   saida.temperaturaUmidadeLinhas = comMesclagem(saida.temperaturaUmidadeLinhas, (linha) => linha.sala, ['sala']);
 
+  // Critério do teste 6 no texto do relatório: cada cliente tem o seu (limites da elaboração, por sala).
+  const salasComTemperatura = listaSalas.filter((sala) => doTipo('temperaturaUmidade', sala).length > 0);
+  const faixasTemperatura = [...new Set((salasComTemperatura.length > 0 ? salasComTemperatura : listaSalas)
+    .map((sala) => {
+      const cfg = config(sala, 'temperaturaUmidade');
+      return `${textoDoLimite(cfg.temperaturaMin ?? 15)}-${textoDoLimite(cfg.temperaturaMax ?? 30)}ºC `
+        + `e umidade <${textoDoLimite(cfg.umidadeMax ?? 80)}%UR`;
+    }))];
+  saida.criterio_temperatura_umidade = faixasTemperatura.length > 1
+    ? 'Os valores de temperatura e umidade devem atender à especificação de cada sala citada no anexo referente.'
+    : `Os valores de temperatura devem estar entre ${faixasTemperatura[0] || '15-30ºC e umidade <80%UR'}.`;
+
   // HVAC, teste 8: recuperação (contagens inicial, gerada e final e tempo para restabelecer).
   saida.recuperacaoSalas = listaSalas.map((sala) => {
     const [inicial, gerada, final] = doTipo('recuperacaoParticulas', sala);
