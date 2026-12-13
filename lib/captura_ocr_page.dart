@@ -1,5 +1,6 @@
 // lib/captura_ocr_page.dart
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'app_theme.dart';
 import 'package:camera/camera.dart';
@@ -9,7 +10,14 @@ class ResultadoCapturaOcr {
   final List<String> valores;
   final List<bool> digitadosManualmente;
 
-  const ResultadoCapturaOcr({required this.valores, required this.digitadosManualmente});
+  /// Foto tirada em cada leitura (null quando o valor foi digitado sem foto). Fica como prova do valor.
+  final List<String?> caminhosFotos;
+
+  const ResultadoCapturaOcr({
+    required this.valores,
+    required this.digitadosManualmente,
+    this.caminhosFotos = const [],
+  });
 }
 
 class CapturaOcrPage extends StatefulWidget {
@@ -47,7 +55,9 @@ class _CapturaOcrPageState extends State<CapturaOcrPage> with WidgetsBindingObse
   int _tentativaLeituraAtual = 1;
   final List<String> _leiturasDaFerramenta = [];
   final List<bool> _leiturasDigitadas = [];
+  final List<String?> _fotosDasLeituras = [];
   bool _valorAtualDigitado = false;
+  String? _fotoAtual;
 
   @override
   void initState() {
@@ -95,8 +105,14 @@ class _CapturaOcrPageState extends State<CapturaOcrPage> with WidgetsBindingObse
         return;
       }
 
+      // Usa a câmera traseira: a frontal espelha a imagem, e num display de 7 segmentos o 2
+      // espelhado vira 5 (e vice-versa).
+      final cameraTraseira = listaDeCameras.firstWhere(
+        (camera) => camera.lensDirection == CameraLensDirection.back,
+        orElse: () => listaDeCameras.first,
+      );
       final controller = CameraController(
-        listaDeCameras.first,
+        cameraTraseira,
         ResolutionPreset.high, // Alta definição para o OCR ler números pequenos perfeitamente
         enableAudio: false,
       );
@@ -162,7 +178,7 @@ class _CapturaOcrPageState extends State<CapturaOcrPage> with WidgetsBindingObse
       });
 
       // 5. Envia o resultado filtrado para a validação em caixa de diálogo do técnico
-      _processarValorCapturado(valorFinalFiltrado, digitado: false);
+      _processarValorCapturado(valorFinalFiltrado, digitado: false, caminhoFoto: arquivoFotoBruta.path);
 
     } catch (e) {
       debugPrint('Falha no motor OCR: $e');
@@ -176,10 +192,13 @@ class _CapturaOcrPageState extends State<CapturaOcrPage> with WidgetsBindingObse
     }
   }
 
-  void _processarValorCapturado(String valorLido, {required bool digitado}) {
+  void _processarValorCapturado(String valorLido, {required bool digitado, String? caminhoFoto}) {
     _valorAtualDigitado = digitado;
+    _fotoAtual = caminhoFoto;
     _ocrManualController.clear();
-    
+    // O técnico confere o valor com a foto ao lado e pode corrigir (ex.: OCR trocando 2 por 5).
+    final valorConferido = TextEditingController(text: valorLido);
+
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -196,20 +215,33 @@ class _CapturaOcrPageState extends State<CapturaOcrPage> with WidgetsBindingObse
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
               ),
               const SizedBox(height: 16),
-              const Text('O sistema interpretou o seguinte valor no display:'),
-              const SizedBox(height: 8),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.grey[200],
+              if (caminhoFoto != null) ...[
+                ClipRRect(
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppCores.azul),
+                  child: Image.file(File(caminhoFoto), height: 140, fit: BoxFit.contain),
                 ),
-                child: Text(
-                  valorLido,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold, letterSpacing: 1.2, fontFamily: 'Courier'),
+                const SizedBox(height: 12),
+              ],
+              Text(
+                caminhoFoto != null
+                    ? 'Confira com a foto. Corrija se algum número saiu trocado:'
+                    : 'O sistema interpretou o seguinte valor no display:',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: valorConferido,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold, letterSpacing: 1.2, fontFamily: 'Courier'),
+                decoration: InputDecoration(
+                  filled: true,
+                  fillColor: Colors.grey[200],
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: const BorderSide(color: AppCores.azul),
+                  ),
                 ),
               ),
             ],
@@ -225,8 +257,12 @@ class _CapturaOcrPageState extends State<CapturaOcrPage> with WidgetsBindingObse
             ),
             ElevatedButton.icon(
               onPressed: () {
+                final valorFinal = valorConferido.text.trim().replaceAll(',', '.');
+                if (valorFinal.isEmpty) return;
+                // Valor corrigido à mão deixa de ser "lido pelo OCR" no histórico.
+                if (valorFinal != valorLido) _valorAtualDigitado = true;
                 Navigator.pop(context);
-                _registrarEAvancarFluxo(valorLido);
+                _registrarEAvancarFluxo(valorFinal);
               },
               icon: const Icon(Icons.check, color: Colors.white),
               label: const Text('Confirmar', style: TextStyle(color: Colors.white)),
@@ -241,6 +277,7 @@ class _CapturaOcrPageState extends State<CapturaOcrPage> with WidgetsBindingObse
   void _registrarEAvancarFluxo(String valorDefinitivo) {
     _leiturasDaFerramenta.add(valorDefinitivo);
     _leiturasDigitadas.add(_valorAtualDigitado);
+    _fotosDasLeituras.add(_fotoAtual);
 
     if (_leiturasDaFerramenta.length >= maxLeiturasPorFerramenta) {
       // Teto atingido: encerra automaticamente, sem perguntar por mais uma captura
@@ -291,6 +328,7 @@ class _CapturaOcrPageState extends State<CapturaOcrPage> with WidgetsBindingObse
   ResultadoCapturaOcr _resultadoAtual() => ResultadoCapturaOcr(
         valores: List<String>.of(_leiturasDaFerramenta),
         digitadosManualmente: List<bool>.of(_leiturasDigitadas),
+        caminhosFotos: List<String?>.of(_fotosDasLeituras),
       );
 
   @override
