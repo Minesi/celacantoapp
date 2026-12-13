@@ -1,6 +1,7 @@
 // lib/projeto_service.dart
 // Centraliza o acesso híbrido (SQLite local + Firestore) aos projetos/relatórios,
 // no mesmo padrão de empresa_service.dart e instrumento_service.dart.
+import 'dart:async';
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
@@ -22,43 +23,70 @@ class ProjetoService implements ExecucaoProjetoService {
   /// Projetos já gravados neste aparelho, sem consultar a nuvem.
   Future<List<Map<String, dynamic>>> listarLocais() => _dbHelper.getProjetos();
 
+  Duration get _limite => DatabaseHelper.limiteNuvem;
+
+  /// Dispara em segundo plano o envio dos projetos pendentes (a gravação local já foi feita).
+  void _enviarPendencias() {
+    unawaited(_dbHelper.sincronizarProjetosPendentes().then(
+      (_) {},
+      onError: (Object erro, StackTrace _) => debugPrint('ProjetoService: envio adiado: $erro'),
+    ));
+  }
+
   /// Baixa da nuvem os projetos do domínio para o cache local, avisando o progresso (atual, total).
+  /// Antes envia o que está pendente no aparelho; projetos ainda pendentes não são sobrescritos, e os
+  /// já enviados que não existem mais na nuvem são apagados do aparelho.
   Future<List<Map<String, dynamic>>> sincronizarDominio(
     String dominio, {
     void Function(int atual, int total)? onProgresso,
   }) async {
     try {
+      await _dbHelper.sincronizarProjetosPendentes();
+    } catch (e) {
+      debugPrint('ProjetoService: envio de pendências antes do download falhou: $e');
+    }
+
+    try {
       final empresas = await _empresaService.listarPorDominio(dominio);
       final cnpjs = empresas
           .map((e) => e['cnpj']?.toString() ?? '')
           .where((c) => c.isNotEmpty)
+          .toSet()
           .toList();
 
-      // Firestore 'whereIn' aceita no máximo 30 valores; suficiente para o volume atual de clientes.
-      final documentos = <Map<String, dynamic>>[];
+      // Firestore 'whereIn' aceita no máximo 30 valores por consulta. A leitura vai direto ao servidor:
+      // o cache do Firestore pode estar incompleto e faria o aparelho apagar projetos que ainda existem.
+      final documentos = <String, Map<String, dynamic>>{};
       for (var i = 0; i < cnpjs.length; i += 30) {
-        final lote = cnpjs.sublist(
-          i,
-          i + 30 > cnpjs.length ? cnpjs.length : i + 30,
-        );
-        if (lote.isEmpty) continue;
-
+        final lote = cnpjs.sublist(i, i + 30 > cnpjs.length ? cnpjs.length : i + 30);
         final snapshotNuvem = await _firestore
             .collection(FirestoreColecoes.projetos)
             .where('cnpjEmpresa', whereIn: lote)
-            .get();
-        documentos.addAll(snapshotNuvem.docs.map((doc) => doc.data()));
+            .get(const GetOptions(source: Source.server))
+            .timeout(_limite);
+        for (final doc in snapshotNuvem.docs) {
+          documentos[doc.id] = {...doc.data(), 'id': doc.id};
+        }
       }
 
-      onProgresso?.call(0, documentos.length);
-      for (var i = 0; i < documentos.length; i++) {
-        await _dbHelper.insertProjetoSincronizado(documentos[i]);
-        onProgresso?.call(i + 1, documentos.length);
+      final lista = documentos.values.toList();
+      onProgresso?.call(0, lista.length);
+      for (var i = 0; i < lista.length; i++) {
+        try {
+          await _dbHelper.insertProjetoSincronizado(lista[i]);
+        } catch (e) {
+          debugPrint('ProjetoService: projeto ${lista[i]['id']} não gravado no aparelho: $e');
+        }
+        onProgresso?.call(i + 1, lista.length);
       }
-    } catch (e) {
-      debugPrint(
-        "ProjetoService: modo offline ativo ou erro de sincronização: $e",
+
+      final removidos = await _dbHelper.removerProjetosAusentesDaNuvem(
+        idsNaNuvem: documentos.keys.toSet(),
+        cnpjs: cnpjs.toSet(),
       );
+      if (removidos > 0) debugPrint('ProjetoService: $removidos projeto(s) removido(s) da nuvem apagado(s) do aparelho.');
+    } catch (e) {
+      debugPrint("ProjetoService: modo offline ativo ou erro de sincronização: $e");
     }
 
     return await _dbHelper.getProjetos();
@@ -66,8 +94,8 @@ class ProjetoService implements ExecucaoProjetoService {
 
   Future<List<Map<String, dynamic>>> listarPorDominio(String dominio) => sincronizarDominio(dominio);
 
-  /// Persiste um projeto recém-elaborado no Firestore (quando online) e sempre no cache local,
-  /// incluindo salas/handling units/filtros nas tabelas normalizadas.
+  /// Grava um projeto recém-elaborado primeiro no aparelho (já pendente de envio) e depois tenta a nuvem.
+  /// Sem internet, a elaboração conclui do mesmo jeito e o projeto sobe quando a conexão voltar.
   Future<void> salvarNovoProjeto(
     ProjetoModel projeto, {
     required String operadorResponsavel,
@@ -79,26 +107,10 @@ class ProjetoService implements ExecucaoProjetoService {
       ..['operadorResponsavel'] = operadorResponsavel
       ..['templateUtilizado'] = templateUtilizado;
 
-    bool sincronizado = false;
-    try {
-      await _firestore
-          .collection(FirestoreColecoes.projetos)
-          .doc(projeto.id)
-          .set(mapaCompleto);
-      sincronizado = true;
-    } catch (e) {
-      debugPrint(
-        'ProjetoService: projeto ${projeto.id} salvo apenas localmente (offline): $e',
-      );
-    }
-
     final mapaSqlite = Map<String, dynamic>.from(mapaCompleto)
       ..remove('salas')
       ..remove('handlingUnits');
     await _dbHelper.insertProjeto(mapaSqlite);
-    if (sincronizado) {
-      await _dbHelper.marcarProjetoSincronizado(projeto.id);
-    }
 
     await _dbHelper.substituirSalasDoProjeto(
       projeto.id,
@@ -123,6 +135,17 @@ class ProjetoService implements ExecucaoProjetoService {
         });
       }
     }
+
+    try {
+      await _firestore
+          .collection(FirestoreColecoes.projetos)
+          .doc(projeto.id)
+          .set(mapaCompleto)
+          .timeout(_limite);
+    } catch (e) {
+      debugPrint('ProjetoService: projeto ${projeto.id} salvo apenas localmente (offline): $e');
+    }
+    _enviarPendencias();
   }
 
   /// Chave de separação dos pré-relatórios: empresa + tipo de teste + área + data até o minuto.
@@ -163,24 +186,43 @@ class ProjetoService implements ExecucaoProjetoService {
   }
 
   /// Envia os pontos de leitura locais do projeto para o doc do Firestore, para que o supervisor
-  /// veja os resultados na aprovação mesmo em outro aparelho.
+  /// veja os resultados na aprovação mesmo em outro aparelho. Com [exigirSincronizacao], espera a
+  /// confirmação da nuvem e lança o erro se ela não vier.
   @override
+  /// [incluirResultados]: a revisão recalculou a conformidade/média de algum ensaio e os resultados
+  /// seguem junto com as leituras corrigidas.
   Future<void> sincronizarPontosLeitura(
     String projetoId, {
     bool exigirSincronizacao = false,
+    bool incluirResultados = false,
   }) async {
-    try {
+    if (exigirSincronizacao) {
       final pontos = await _dbHelper.getPontosLeituraPorProjeto(projetoId);
       await _firestore
           .collection(FirestoreColecoes.projetos)
           .doc(projetoId)
-          .set({'pontosLeitura': pontos}, SetOptions(merge: true));
-    } catch (e) {
-      debugPrint(
-        'ProjetoService: pontos de leitura salvos apenas localmente (offline?): $e',
-      );
-      if (exigirSincronizacao) rethrow;
+          .set({
+            'pontosLeitura': pontos,
+            if (incluirResultados) 'resultadosEnsaios': await _dbHelper.getResultadosEnsaioPorProjeto(projetoId),
+          }, SetOptions(merge: true))
+          .timeout(_limite);
     }
+    _enviarPendencias();
+  }
+
+  static List<Map<String, dynamic>> _historicoLocal(Map<String, dynamic> projetoAtual) {
+    final historicoBruto = projetoAtual['history']?.toString() ?? '';
+    return historicoBruto.isEmpty
+        ? <Map<String, dynamic>>[]
+        : List<Map<String, dynamic>>.from(jsonDecode(historicoBruto));
+  }
+
+  Future<Map<String, dynamic>> _projetoLocal(String projetoId) async {
+    final projetosLocais = await _dbHelper.getProjetos();
+    return projetosLocais.firstWhere(
+      (p) => p['id'].toString() == projetoId,
+      orElse: () => <String, dynamic>{},
+    );
   }
 
   @override
@@ -188,37 +230,15 @@ class ProjetoService implements ExecucaoProjetoService {
     String projetoId,
     HistoryEntry entrada,
   ) async {
-    final projetosLocais = await _dbHelper.getProjetos();
-    final projetoAtual = projetosLocais.firstWhere(
-      (p) => p['id'].toString() == projetoId,
-      orElse: () => <String, dynamic>{},
-    );
-    final historicoBruto = projetoAtual['history']?.toString() ?? '';
-    final historicoAtual = historicoBruto.isEmpty
-        ? <Map<String, dynamic>>[]
-        : List<Map<String, dynamic>>.from(jsonDecode(historicoBruto));
-    historicoAtual.add(entrada.toMap());
-
-    var sincronizado = false;
-    try {
-      await _firestore
-          .collection(FirestoreColecoes.projetos)
-          .doc(projetoId)
-          .set({'history': FieldValue.arrayUnion([entrada.toMap()])}, SetOptions(merge: true));
-      sincronizado = true;
-    } catch (e) {
-      debugPrint(
-        'ProjetoService: evento de auditoria salvo apenas localmente (offline?): $e',
-      );
-    }
-
+    final projetoAtual = await _projetoLocal(projetoId);
+    final historicoAtual = _historicoLocal(projetoAtual)
+      ..add(entrada.toMap());
     await _dbHelper.atualizarStatusEHistoricoProjeto(
       projetoId,
-      novoStatus:
-          projetoAtual['status']?.toString() ?? StatusRelatorio.rascunho.name,
+      novoStatus: projetoAtual['status']?.toString() ?? StatusRelatorio.rascunho.name,
       historicoCompleto: historicoAtual,
-      sincronizado: sincronizado,
     );
+    _enviarPendencias();
   }
 
   /// Persiste apenas o vínculo de instrumentos escaneados em campo (sem regravar salas/handling
@@ -231,108 +251,56 @@ class ProjetoService implements ExecucaoProjetoService {
     final mapaSerializado = ferramentas.map(
       (k, v) => MapEntry(k, v.map((i) => i.toMap()).toList()),
     );
-
-    try {
-      await _firestore
-          .collection(FirestoreColecoes.projetos)
-          .doc(projetoId)
-          .set({
-            'ferramentasEscaneadas': mapaSerializado,
-          }, SetOptions(merge: true));
-    } catch (e) {
-      debugPrint(
-        'ProjetoService: ferramentas escaneadas salvas apenas localmente (offline?): $e',
-      );
-    }
-
-    await _dbHelper.atualizarFerramentasEscaneadasProjeto(
-      projetoId,
-      mapaSerializado,
-    );
+    await _dbHelper.atualizarFerramentasEscaneadasProjeto(projetoId, mapaSerializado);
+    _enviarPendencias();
   }
 
   Future<void> atualizarParalelismo(
     String projetoId,
     RegistroParalelismo registro,
   ) async {
-    try {
-      await _firestore
-          .collection(FirestoreColecoes.projetos)
-          .doc(projetoId)
-          .set({'paralelismo': registro.toMap()}, SetOptions(merge: true));
-    } catch (e) {
-      debugPrint(
-        'ProjetoService: paralelismo salvo apenas localmente (offline?): $e',
-      );
-    }
     await _dbHelper.atualizarParalelismoProjeto(projetoId, registro.toMap());
+    _enviarPendencias();
   }
 
   @override
   Future<void> salvarResultadoEnsaio(ResultadoEnsaioModel resultado) async {
     await _dbHelper.inserirResultadoEnsaio(resultado.toMap());
-    try {
-      final resultados = await _dbHelper.getResultadosEnsaioPorProjeto(
-        resultado.projetoId,
-      );
-      await _firestore
-          .collection(FirestoreColecoes.projetos)
-          .doc(resultado.projetoId)
-          .set({'resultadosEnsaios': resultados}, SetOptions(merge: true));
-    } catch (e) {
-      debugPrint(
-        'ProjetoService: resultado do ensaio salvo apenas localmente (offline?): $e',
-      );
-    }
+    _enviarPendencias();
   }
 
   /// Avança o status do fluxo de aprovação (rascunho -> pronto_para_campo -> em_revisao ->
-  /// aprovado) e acrescenta uma entrada no histórico de auditoria, preservando o histórico
-  /// já existente tanto no Firestore quanto no cache local.
+  /// aprovado) e acrescenta uma entrada no histórico de auditoria.
+  /// Com [exigirSincronizacao] (aprovações), a nuvem precisa confirmar antes: se falhar, o erro é lançado
+  /// e nada muda no aparelho. Sem ele (campo), grava no aparelho e envia quando houver conexão.
   Future<void> registrarHistoricoEAtualizarStatus(
     String projetoId, {
     required StatusRelatorio novoStatus,
     required HistoryEntry novaEntrada,
     bool exigirSincronizacao = false,
   }) async {
-    final projetosLocais = await _dbHelper.getProjetos();
-    final projetoAtual = projetosLocais.firstWhere(
-      (p) => p['id'].toString() == projetoId,
-      orElse: () => <String, dynamic>{},
-    );
-
-    final historicoBruto = projetoAtual['history']?.toString() ?? '';
-    final historicoAtual = historicoBruto.isEmpty
-        ? <Map<String, dynamic>>[]
-        : List<Map<String, dynamic>>.from(jsonDecode(historicoBruto));
-    historicoAtual.add(novaEntrada.toMap());
-
-    var sincronizado = false;
-    try {
+    if (exigirSincronizacao) {
       await _firestore
           .collection(FirestoreColecoes.projetos)
           .doc(projetoId)
           .set({
             'status': novoStatus.name,
             // arrayUnion acrescenta só a nova entrada ao histórico que já está no servidor. Enviar a
-            // lista local inteira falhava nas regras (historicoNaoReduzido) quando o aparelho do
-            // técnico tinha um histórico mais curto que o da nuvem, e o envio para revisão ficava
-            // salvo só no celular.
+            // lista local inteira falhava nas regras (historicoNaoReduzido) quando o aparelho tinha um
+            // histórico mais curto que o da nuvem.
             'history': FieldValue.arrayUnion([novaEntrada.toMap()]),
-          }, SetOptions(merge: true));
-      sincronizado = true;
-    } catch (e) {
-      debugPrint(
-        'ProjetoService: status/histórico salvos apenas localmente (offline?): $e',
-      );
-      if (exigirSincronizacao) rethrow;
+          }, SetOptions(merge: true))
+          .timeout(_limite);
     }
 
+    final projetoAtual = await _projetoLocal(projetoId);
+    final historicoAtual = _historicoLocal(projetoAtual)
+      ..add(novaEntrada.toMap());
     await _dbHelper.atualizarStatusEHistoricoProjeto(
       projetoId,
       novoStatus: novoStatus.name,
       historicoCompleto: historicoAtual,
-      sincronizado: sincronizado,
     );
+    _enviarPendencias();
   }
 }

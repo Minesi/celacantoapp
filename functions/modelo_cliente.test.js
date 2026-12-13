@@ -831,6 +831,43 @@ test("modelo da Capela mede a velocidade por abertura do visor, com critério e 
   assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
 });
 
+test("Capela também traz vazão (trocas pela sala da elaboração) e diferencial de pressão entre ambientes", () => {
+  const capela = {
+    id: "S1",
+    nome: "CAP 01",
+    volume: 0,
+    configEnsaios: {
+      vazaoInsuflacao: { pontos: "2", criterio: "20", local: "Laboratório", volumeSala: "100" },
+      pressao: { ambientes: [{ maior: "Laboratório", menor: "Corredor", minimo: "5", maximo: "" }] },
+    },
+  };
+  const pontosLeitura = [
+    ...serieDePontos("vazaoInsuflacao", 2, "1500"),
+    ...serieDePontos("pressao", 1, "8"),
+  ];
+  const dados = placeholdersDeResultados({ pontosLeitura, salas: [capela] });
+  // A primeira linha de cada sala abre a mesclagem vertical das colunas da sala.
+  const semMescla = (valor) => String(valor).replace("[[mescla:inicio]]", "");
+  const primeira = dados.vazaoDifusores[0];
+  assert.deepEqual(["m_sala", "vazao", "m_volume", "m_criterio", "m_trocas", "m_resultado"].map((c) => semMescla(primeira[c])),
+    ["Laboratório", "1500", "100", "≥ 20", "30", "Conforme"]);
+  assert.deepEqual(dados.pressaoPares.map((l) => [l.maior, l.menor, l.criterio, l.valor, l.resultado]), [
+    ["Laboratório", "Corredor", "> 5", "8", "Conforme"],
+  ]);
+  assert.deepEqual(dados.visualizacaoPares, []);
+  const { texto } = renderizarModeloCompleto("capela_de_exausto.docx", {
+    ...dados,
+    ...condicoesDoModelo("capela", {
+      ensaiosSelecionados: ["velocidadeFluxo", "vazaoInsuflacao", "nivelRuido", "luminosidade", "pressao", "visualizacaoFluxo"],
+    }),
+  });
+  assert.match(texto, /ANEXO 2 – VAZÃO DE INSUFLAÇÃO/);
+  assert.match(texto, /ANEXO 5 – DIFERENCIAL DE PRESSÃO/);
+  assert.match(texto, /ANEXO 6 – VISUALIZAÇÃO/);
+  assert.match(texto, /Corredor/);
+  assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
+});
+
 test("ruído da Capela sem estado gera uma linha por ponto, sem repetir por repouso/operação", () => {
   const capela = { id: "S1", nome: "CAP 01", configEnsaios: { nivelRuido: { pontos: "5", estado: "unico" } } };
   const pontosLeitura = serieDePontos("nivelRuido", 5, "65", { estado: "repouso" });
@@ -937,6 +974,31 @@ test("modelo do HVAC lista vazão por difusor, pares de pressão, temperatura e 
   }
   assert.equal(/JARRELL|Rene Mattiolli|Willian/.test(texto), false);
   assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
+  // Textos padrão da cliente (13/12/2026) e critério de temperatura/umidade da elaboração.
+  for (const esperado of [
+    "Os valores de temperatura devem estar entre 15-30ºC e umidade &lt;80%UR.", // texto ainda em XML
+    "perda de carga dentro da sua especificação",
+    "(P.A.O)(D.O.P) encontrado a jusante do filtro",
+  ]) {
+    assert.equal(texto.includes(esperado), true, esperado);
+  }
+});
+
+test("critério de temperatura e umidade do texto do HVAC segue a elaboração de cada cliente", () => {
+  const sala = (id, cfg) => ({ id, nome: id, grau: "D", filtros: [], configEnsaios: { temperaturaUmidade: cfg } });
+  const ponto = (salaId) => ({ ensaioTipo: "temperaturaUmidade", numeroPonto: 1, valor05um: "20", valor5um: "50", salaId });
+  const mesmaFaixa = placeholdersDeResultados({
+    pontosLeitura: [ponto("A"), ponto("B")],
+    salas: [sala("A", { temperaturaMin: "18", temperaturaMax: "25.5", umidadeMax: "65" }),
+      sala("B", { temperaturaMin: "18", temperaturaMax: "25.5", umidadeMax: "65" })],
+  });
+  assert.equal(mesmaFaixa.criterio_temperatura_umidade,
+    "Os valores de temperatura devem estar entre 18-25,5ºC e umidade <65%UR.");
+  const faixasDiferentes = placeholdersDeResultados({
+    pontosLeitura: [ponto("A"), ponto("B")],
+    salas: [sala("A", { temperaturaMax: "25" }), sala("B", {})],
+  });
+  assert.match(faixasDiferentes.criterio_temperatura_umidade, /especificação de cada sala/);
 });
 
 // Equipamento dos modelos por análise: pontos de amostragem da elaboração e parâmetros por ensaio.

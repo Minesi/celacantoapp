@@ -9,6 +9,7 @@ import 'configuracao_autenticador_page.dart';
 import 'campo_relatorio_page.dart';
 import 'database_helper.dart';
 import 'elaboracao_relatorio_page.dart';
+import 'limpeza_cache_service.dart';
 import 'perfil_page.dart';
 import 'projetos_realizados_page.dart';
 import 'qr_code_scanner_page.dart';
@@ -112,6 +113,14 @@ class HomePage extends StatelessWidget {
         cor: const Color(0xFF546E7A),
         habilitado: true,
         onTap: () => abrir(PerfilPage(perfilLogado: perfil, emailLogado: emailUsuario)),
+      ),
+      _ItemMenu(
+        label: 'Limpar Cache e Recarregar',
+        descricao: 'Apaga os dados guardados no aparelho e baixa a versão atual do banco.',
+        icon: Icons.cleaning_services_outlined,
+        cor: const Color(0xFF8D6E63),
+        habilitado: true,
+        onTap: () => _limparCache(context),
       ),
       _ItemMenu(
         label: 'Cadastrar Novo Usuário',
@@ -318,6 +327,70 @@ class HomePage extends StatelessWidget {
         ),
       );
     }
+  }
+
+  Future<void> _limparCache(BuildContext context) async {
+    final confirmou = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Limpar cache e recarregar?'),
+        content: const Text(
+          'Os dados guardados neste aparelho serão apagados e baixados de novo do banco, já atualizados.\n\n'
+          'Antes disso, o app envia o que estiver pendente. Se algum dado de campo não puder ser enviado, '
+          'nada é apagado. É preciso estar com internet.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Limpar e recarregar')),
+        ],
+      ),
+    );
+    if (confirmou != true || !context.mounted) return;
+
+    final etapa = ValueNotifier<String>('Preparando...');
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(
+            children: [
+              const CircularProgressIndicator(),
+              const SizedBox(width: 20),
+              Expanded(
+                child: ValueListenableBuilder<String>(
+                  valueListenable: etapa,
+                  builder: (_, texto, _) => Text(texto),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    ResultadoLimpezaCache resultado;
+    try {
+      resultado = await LimpezaCacheService.padrao(emailUsuario: emailUsuario)
+          .limparERecarregar(aoAvancar: (texto) => etapa.value = texto);
+    } catch (e) {
+      resultado = ResultadoLimpezaCache(concluida: false, mensagem: 'Não foi possível limpar o cache: $e');
+    }
+    if (!context.mounted) return;
+    Navigator.of(context, rootNavigator: true).pop();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: Icon(
+          resultado.concluida ? Icons.check_circle_outline : Icons.warning_amber_outlined,
+          color: resultado.concluida ? Colors.green : Colors.orange,
+        ),
+        title: Text(resultado.concluida ? 'Dados atualizados' : 'Limpeza não concluída'),
+        content: Text(resultado.mensagem),
+        actions: [FilledButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('OK'))],
+      ),
+    );
   }
 
   // --- FUNÇÃO ASSÍNCRONA DO QR CODE ---

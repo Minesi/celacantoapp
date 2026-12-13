@@ -17,6 +17,13 @@ class EmpresaModel {
     this.projetosFinais = const [],
   });
 
+  /// ID do documento na coleção `empresas`: o CNPJ só com dígitos ("/" não é aceito em IDs do Firestore).
+  /// Antes era o domínio, e cada empresa nova sobrescrevia a anterior do mesmo domínio na nuvem.
+  String get idDocumento {
+    final digitos = cnpj.replaceAll(RegExp(r'\D'), '');
+    return digitos.isEmpty ? cnpj.trim() : digitos;
+  }
+
   /// 1. Converte os dados de forma limpa para salvar no SQLite local (DatabaseHelper)
   /// Remove listas complexas para evitar o erro de SqfliteFfiException.
   Map<String, dynamic> toMap() {

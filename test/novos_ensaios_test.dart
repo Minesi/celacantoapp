@@ -50,6 +50,24 @@ void main() {
     expect(norma.filtrosDosPontos(corredor, TipoEnsaio.pressao), [null, null]);
   });
 
+  test('Capela mede a pressão uma vez por par de ambientes, sem mudar a visualização do fluxo', () {
+    final capela = _sala({
+      'pressao': {
+        'ambientes': [
+          {'maior': 'Laboratório', 'menor': 'Corredor', 'minimo': '5', 'maximo': ''},
+          {'maior': 'Corredor', 'menor': 'Externo', 'minimo': '', 'maximo': '15'},
+        ],
+      },
+      'vazaoInsuflacao': {'pontos': '3', 'volumeSala': '100'},
+    }, nome: 'CAP 01');
+    expect(norma.pontosExigidos(capela, TipoEnsaio.pressao), 2);
+    expect(norma.rotulosDosPontos(capela, TipoEnsaio.pressao), ['Laboratório → Corredor', 'Corredor → Externo']);
+    expect(norma.pontosExigidos(capela, TipoEnsaio.visualizacaoFluxo), 1);
+    expect(norma.pontosExigidos(capela, TipoEnsaio.vazaoInsuflacao), 3);
+    final ensaiosDaCapela = EnsaioModel.catalogoDoTipo(EnsaioModel.tipoCapelaExaustao).map((e) => e.tipo);
+    expect(ensaiosDaCapela, containsAll([TipoEnsaio.vazaoInsuflacao, TipoEnsaio.pressao]));
+  });
+
   test('Fluxo Laminar com filtros cadastrados mede um ponto por filtro e a velocidade por filtro', () {
     final fluxo = SalaModel(
       id: 'S1',
@@ -80,10 +98,13 @@ void main() {
 
   test('catálogo traz os ensaios de cada modelo do cliente', () {
     List<TipoEnsaio> doTipo(String tipo) => EnsaioModel.catalogoDoTipo(tipo).map((e) => e.tipo).toList();
+    // Mesma ordem dos anexos do modelo Word da Capela.
     expect(doTipo(EnsaioModel.tipoCapelaExaustao), [
       TipoEnsaio.velocidadeFluxo,
+      TipoEnsaio.vazaoInsuflacao,
       TipoEnsaio.nivelRuido,
       TipoEnsaio.luminosidade,
+      TipoEnsaio.pressao,
       TipoEnsaio.visualizacaoFluxo,
     ]);
     expect(doTipo(EnsaioModel.tipoCabineSegurancaBiologica), containsAll([

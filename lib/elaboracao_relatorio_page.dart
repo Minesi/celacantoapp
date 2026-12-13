@@ -207,7 +207,11 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
     Navigator.of(context).pop();
 
     try {
-      await _firestore.collection(FirestoreColecoes.empresas).doc(novaEmpresa.dominio).set(novaEmpresa.toFirestore());
+      await _firestore
+          .collection(FirestoreColecoes.empresas)
+          .doc(novaEmpresa.idDocumento)
+          .set(novaEmpresa.toFirestore())
+          .timeout(DatabaseHelper.limiteNuvem);
     } catch (e) {
       debugPrint('Guardado offline no Firestore/Falha ao enviar: $e');
     }
@@ -686,6 +690,8 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
         TipoEnsaio.inducaoContaminacao =>
           false,
         TipoEnsaio.temperaturaUmidade => true,
+        // Capela: um ponto por par de ambientes digitado no editor do diferencial de pressão.
+        TipoEnsaio.pressao when _ehCapela => false,
         TipoEnsaio.velocidadeFluxo ||
         TipoEnsaio.nivelRuido ||
         TipoEnsaio.luminosidade ||
@@ -835,6 +841,22 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
           ('maximo', 'Máximo (m/s)', 110),
         ],
         novaLinha: const {'abertura': '', 'area': '', 'minimo': '', 'maximo': ''},
+      );
+
+  /// Capela: pares de ambientes do diferencial de pressão (texto livre; não há salas cadastradas).
+  Widget _editorAmbientesPressao(SalaModel sala) => _editorDeLista(
+        sala: sala,
+        tipo: TipoEnsaio.pressao,
+        chave: 'ambientes',
+        titulo: 'Ambientes medidos (um ponto por linha)',
+        rotuloAdicionar: 'Adicionar medição',
+        colunas: const [
+          ('maior', 'Ambiente de maior pressão', 200),
+          ('menor', 'Ambiente de menor pressão', 200),
+          ('minimo', 'Mínimo (Pa)', 110),
+          ('maximo', 'Máximo (Pa)', 110),
+        ],
+        novaLinha: const {'maior': '', 'menor': '', 'minimo': '', 'maximo': ''},
       );
 
   static const String _ambienteExterno = 'Externo';
@@ -1101,7 +1123,8 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
         ),
       if (tipo != TipoEnsaio.contagemParticulas &&
           !RegrasAnalises.ehAnalise(tipo) &&
-          !(tipo == TipoEnsaio.velocidadeFluxo && (_temCriterioVelocidade || _ehCapela)))
+          !(tipo == TipoEnsaio.velocidadeFluxo && (_temCriterioVelocidade || _ehCapela)) &&
+          !(tipo == TipoEnsaio.pressao && _ehCapela))
         _campoTexto(
           chave: '${sala.id}-${tipo.name}-criterio',
           rotulo: 'Critério',
@@ -1111,6 +1134,26 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
           largura: 220,
           onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'criterio', valor),
         ),
+      // Capela: a sala onde a capela está instalada dá o volume para o nº de trocas de ar.
+      if (tipo == TipoEnsaio.vazaoInsuflacao && _ehCapela) ...[
+        _campoTexto(
+          chave: '${sala.id}-vazao-local',
+          rotulo: 'Sala / local',
+          dica: _areaController.text.trim().isEmpty ? null : _areaController.text.trim(),
+          valorInicial: configuracao['local']?.toString(),
+          largura: 200,
+          onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'local', valor),
+        ),
+        _campoTexto(
+          chave: '${sala.id}-vazao-volume',
+          rotulo: 'Volume da sala',
+          sufixo: 'm³',
+          valorInicial: configuracao['volumeSala']?.toString(),
+          numerico: true,
+          largura: 150,
+          onChanged: (valor) => _atualizarConfiguracaoEnsaio(sala, tipo, 'volumeSala', valor.trim()),
+        ),
+      ],
       if (tipo == TipoEnsaio.visualizacaoFluxo) ..._camposVisualizacaoPesagem(sala),
       if (tipo == TipoEnsaio.temperaturaUmidade)
         for (final (campo, rotulo, padrao) in const [
@@ -1137,6 +1180,7 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
           Wrap(spacing: 8, runSpacing: 8, children: campos),
           if (tipo == TipoEnsaio.contagemParticulas) ..._camposContagem(sala, configuracao),
           if (tipo == TipoEnsaio.velocidadeFluxo && _ehCapela) _editorAberturas(sala),
+          if (tipo == TipoEnsaio.pressao && _ehCapela) _editorAmbientesPressao(sala),
           if (RegrasAnalises.ehAnalise(tipo)) _editorParametros(sala, tipo),
         ],
       ),
@@ -1525,6 +1569,17 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
             final semCriterio = '${abertura['minimo'] ?? ''}${abertura['maximo'] ?? ''}'.trim().isEmpty;
             if ((abertura['abertura']?.toString().trim() ?? '').isEmpty || semCriterio) {
               return 'Informe a abertura (%) e o mínimo ou o máximo de cada abertura do visor em $nome.';
+            }
+          }
+        }
+        if (tipo == TipoEnsaio.pressao && _ehCapela) {
+          final ambientes = NormaCalculoService.ambientesDePressao(sala);
+          if (ambientes.isEmpty) return 'Adicione pelo menos uma medição de ambientes em $nome.';
+          for (final par in ambientes) {
+            final semCriterio = '${par['minimo'] ?? ''}${par['maximo'] ?? ''}'.trim().isEmpty;
+            final semAmbiente = [par['maior'], par['menor']].any((v) => (v?.toString().trim() ?? '').isEmpty);
+            if (semAmbiente || semCriterio) {
+              return 'Informe os dois ambientes e o mínimo ou o máximo de cada medição em $nome.';
             }
           }
         }

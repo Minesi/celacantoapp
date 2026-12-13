@@ -1,4 +1,5 @@
 // lib/database_helper.dart
+import 'dart:async';
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
@@ -7,11 +8,21 @@ import 'package:path/path.dart';
 import 'firestore_colecoes.dart';
 import 'offline_authorization_service.dart';
 import 'execucao_database.dart';
+import 'sincronizacao_projeto.dart';
 
 class DatabaseHelper implements ExecucaoDatabase {
   static final DatabaseHelper _instance = DatabaseHelper._internal();
   static Database? _database;
   Future<int>? _sincronizacaoEmAndamento;
+  bool _repetirSincronizacao = false;
+
+  /// Prazo de cada leitura/gravação na nuvem. Com a persistência offline ligada, o Firestore não dá erro
+  /// sem internet: a gravação fica esperando a conexão. O prazo faz o app seguir e tentar de novo depois.
+  static const Duration limiteNuvem = Duration(seconds: 15);
+
+  /// Nome do arquivo do banco local; os testes usam outro para não disputar o arquivo com outros testes.
+  @visibleForTesting
+  static String nomeDoArquivo = 'celacanto_local_database.db';
 
   factory DatabaseHelper() => _instance;
   DatabaseHelper._internal();
@@ -25,11 +36,11 @@ class DatabaseHelper implements ExecucaoDatabase {
   Future<Database> _initDatabase() async {
     final dbPath = await getDatabasesPath();
     // Nome definitivo do banco de dados, sem necessidade de alterar o sufixo no futuro
-    final path = join(dbPath, 'celacanto_local_database.db');
+    final path = join(dbPath, nomeDoArquivo);
 
     return await openDatabase(
       path,
-      version: 10, // 10: dados estruturados dos novos ensaios do Fluxo Laminar
+      version: 11, // 11: versaoLocal (controle de alterações feitas durante o envio)
       onCreate: _onCreate,
       onUpgrade: _onUpgrade, // Callback definitivo para gerenciar futuras atualizações de tabelas
       onOpen: _validarEsquemaBanco,
@@ -94,7 +105,8 @@ class DatabaseHelper implements ExecucaoDatabase {
         status TEXT DEFAULT 'rascunho',
         history TEXT,
         paralelismo TEXT,
-        validadeTestesMeses INTEGER
+        validadeTestesMeses INTEGER,
+        versaoLocal INTEGER DEFAULT 0
       )
     ''');
 
@@ -364,6 +376,14 @@ class DatabaseHelper implements ExecucaoDatabase {
         }
         await _criarTabelaResultadosEnsaio(db);
       }
+
+    if (oldVersion < 11) {
+      try {
+        await db.execute('ALTER TABLE projetos ADD COLUMN versaoLocal INTEGER DEFAULT 0;');
+      } catch (e) {
+        debugPrint("MIGRATION NOTICE: coluna 'versaoLocal' já existia ou falhou ao injetar: $e");
+      }
+    }
   }
 
     Future<void> _criarTabelaResultadosEnsaio(Database db) async {
@@ -390,7 +410,7 @@ class DatabaseHelper implements ExecucaoDatabase {
       'projetos': [
         'id', 'cnpjEmpresa', 'tipoProjeto', 'ferramentasRequeridas', 'ferramentasEscaneadas', 'leiturasOcr',
         'dataCriacao', 'operadorResponsavel', 'templateUtilizado', 'sincronizado', 'sistemaId', 'area',
-        'ensaiosSelecionados', 'status', 'history', 'paralelismo', 'validadeTestesMeses',
+        'ensaiosSelecionados', 'status', 'history', 'paralelismo', 'validadeTestesMeses', 'versaoLocal',
       ],
       'sistemas': ['id', 'nome', 'areasAtendidas', 'dominio_empresa'],
       'salas': ['id', 'projetoId', 'nome', 'area', 'volume', 'grau', 'qtdDifusores', 'handlingUnitId', 'handlingUnitIdsAdicionais', 'configEnsaios'],
@@ -420,13 +440,20 @@ class DatabaseHelper implements ExecucaoDatabase {
     }
   }
 
+  @visibleForTesting
+  Future<void> fecharBanco() async {
+    final dbAberto = _database;
+    _database = null;
+    await dbAberto?.close();
+  }
+
   Future<void> recriarBancoLocal() async {
     final dbAberto = _database;
     _database = null;
     if (dbAberto != null) await dbAberto.close();
 
     final dbPath = await getDatabasesPath();
-    final path = join(dbPath, 'celacanto_local_database.db');
+    final path = join(dbPath, nomeDoArquivo);
     await deleteDatabase(path);
     await database;
   }
@@ -552,9 +579,69 @@ class DatabaseHelper implements ExecucaoDatabase {
       ..['status'] = projeto['status'] ?? 'rascunho'
       ..['history'] = jsonEncode(projeto['history'] ?? [])
       ..['paralelismo'] = projeto['paralelismo'] == null ? null : jsonEncode(projeto['paralelismo'])
-      ..['sincronizado'] = 0;
+      ..['sincronizado'] = 0
+      ..['versaoLocal'] = 1;
 
     return await db.insert('projetos', mapaPersistido, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  /// Marca o projeto como alterado no aparelho: fica pendente de envio e ganha uma nova versão local.
+  Future<void> marcarProjetoPendente(String projetoId, {DatabaseExecutor? executor}) async {
+    if (projetoId.isEmpty) return;
+    final db = executor ?? await database;
+    await db.rawUpdate(
+      'UPDATE projetos SET sincronizado = 0, versaoLocal = COALESCE(versaoLocal, 0) + 1 WHERE id = ?',
+      [projetoId],
+    );
+  }
+
+  /// IDs dos projetos com alterações locais ainda não enviadas.
+  Future<Set<String>> idsProjetosPendentes() async =>
+      {for (final p in await getProjetosPendentes()) p['id'].toString()};
+
+  /// Só marca como enviado se nada mudou no aparelho durante o envio (mesma versão local).
+  Future<bool> _marcarSincronizadoSeInalterado(String projetoId, int versao) async {
+    final db = await database;
+    final linhas = await db.rawUpdate(
+      'UPDATE projetos SET sincronizado = 1 WHERE id = ? AND COALESCE(versaoLocal, 0) = ?',
+      [projetoId, versao],
+    );
+    return linhas > 0;
+  }
+
+  /// Apaga do aparelho os projetos já enviados que não existem mais na nuvem (removidos do banco),
+  /// limitados às empresas consultadas. Projetos com alterações pendentes nunca são apagados.
+  Future<int> removerProjetosAusentesDaNuvem({required Set<String> idsNaNuvem, required Set<String> cnpjs}) async {
+    if (cnpjs.isEmpty) return 0;
+    final db = await database;
+    final marcadores = List.filled(cnpjs.length, '?').join(', ');
+    final candidatos = await db.query(
+      'projetos',
+      columns: ['id'],
+      where: 'sincronizado = 1 AND cnpjEmpresa IN ($marcadores)',
+      whereArgs: cnpjs.toList(),
+    );
+    final ausentes = candidatos.map((p) => p['id'].toString()).where((id) => !idsNaNuvem.contains(id)).toList();
+    if (ausentes.isEmpty) return 0;
+    await db.transaction((txn) async {
+      for (final id in ausentes) {
+        await _apagarProjetoLocal(txn, id);
+      }
+    });
+    return ausentes.length;
+  }
+
+  Future<void> _apagarProjetoLocal(DatabaseExecutor db, String projetoId) async {
+    await db.delete('filtros', where: 'salaId IN (SELECT id FROM salas WHERE projetoId = ?)', whereArgs: [projetoId]);
+    await db.delete(
+      'filtros',
+      where: 'handlingUnitId IN (SELECT id FROM handling_units WHERE projetoId = ?)',
+      whereArgs: [projetoId],
+    );
+    for (final tabela in ['salas', 'handling_units', 'pontos_leitura', 'resultados_ensaio']) {
+      await db.delete(tabela, where: 'projetoId = ?', whereArgs: [projetoId]);
+    }
+    await db.delete('projetos', where: 'id = ?', whereArgs: [projetoId]);
   }
 
   Future<List<Map<String, dynamic>>> getProjetosPendentes() async {
@@ -567,25 +654,25 @@ class DatabaseHelper implements ExecucaoDatabase {
     return await db.query('projetos', orderBy: 'dataCriacao DESC');
   }
 
-  Future<int> marcarProjetoSincronizado(String projetoId) async {
-    final db = await database;
-    return await db.update(
-      'projetos',
-      {'sincronizado': 1},
-      where: 'id = ?',
-      whereArgs: [projetoId],
-    );
-  }
-
   // Grava no cache local um projeto vindo do Firestore (já sincronizado), incluindo suas
   // salas/handling units/filtros aninhados nas tabelas normalizadas correspondentes.
-  Future<void> insertProjetoSincronizado(Map<String, dynamic> projeto) async {
+  /// Retorna false quando o projeto tem alterações locais ainda não enviadas: nesse caso a cópia da nuvem
+  /// (mais antiga) não substitui a do aparelho, para não apagar leituras feitas sem internet.
+  Future<bool> insertProjetoSincronizado(Map<String, dynamic> projeto) async {
     final db = await database;
-    await db.transaction((txn) => _gravarProjetoSincronizado(txn, projeto));
+    return db.transaction((txn) => _gravarProjetoSincronizado(txn, projeto));
   }
 
-  Future<void> _gravarProjetoSincronizado(DatabaseExecutor db, Map<String, dynamic> projeto) async {
+  Future<bool> _gravarProjetoSincronizado(DatabaseExecutor db, Map<String, dynamic> projeto) async {
     final projetoId = projeto['id'].toString();
+    final pendente = await db.query(
+      'projetos',
+      columns: ['id'],
+      where: 'id = ? AND sincronizado = 0',
+      whereArgs: [projetoId],
+      limit: 1,
+    );
+    if (pendente.isNotEmpty) return false;
 
     final mapaPersistido = Map<String, dynamic>.from(projeto)
       ..['ferramentasRequeridas'] = jsonEncode(projeto['ferramentasRequeridas'] ?? [])
@@ -595,7 +682,8 @@ class DatabaseHelper implements ExecucaoDatabase {
       ..['status'] = projeto['status'] ?? 'rascunho'
       ..['history'] = jsonEncode(projeto['history'] ?? [])
       ..['paralelismo'] = projeto['paralelismo'] == null ? null : jsonEncode(projeto['paralelismo'])
-      ..['sincronizado'] = 1;
+      ..['sincronizado'] = 1
+      ..['versaoLocal'] = 0;
     // Mantém só colunas existentes na tabela; campos aninhados vão para tabelas próprias.
     mapaPersistido.removeWhere((chave, _) => !_colunasProjetos.contains(chave));
 
@@ -607,6 +695,11 @@ class DatabaseHelper implements ExecucaoDatabase {
       executor: db,
     );
 
+    await db.delete(
+      'filtros',
+      where: 'handlingUnitId IN (SELECT id FROM handling_units WHERE projetoId = ?)',
+      whereArgs: [projetoId],
+    );
     await deleteHandlingUnitsPorProjeto(projetoId, executor: db);
     for (final handlingUnit in (projeto['handlingUnits'] as List? ?? const [])) {
       final huMap = Map<String, dynamic>.from(handlingUnit);
@@ -627,26 +720,42 @@ class DatabaseHelper implements ExecucaoDatabase {
       }
     }
 
-    // Só acrescenta/atualiza (IDs determinísticos): nunca apaga pontos locais ainda não enviados.
+    // Sem pendência local, a nuvem é a fonte da verdade: pontos e resultados apagados lá somem daqui também.
+    await db.delete('pontos_leitura', where: 'projetoId = ?', whereArgs: [projetoId]);
+    await db.delete('resultados_ensaio', where: 'projetoId = ?', whereArgs: [projetoId]);
     for (final ponto in (projeto['pontosLeitura'] as List? ?? const [])) {
-      await insertPontoLeitura({...Map<String, dynamic>.from(ponto), 'projetoId': projetoId}, executor: db);
+      await insertPontoLeitura(
+        {...Map<String, dynamic>.from(ponto), 'projetoId': projetoId},
+        executor: db,
+        marcarPendente: false,
+      );
     }
     for (final resultado in (projeto['resultadosEnsaios'] as List? ?? const [])) {
-      await inserirResultadoEnsaio({...Map<String, dynamic>.from(resultado), 'projetoId': projetoId}, executor: db);
+      await inserirResultadoEnsaio(
+        {...Map<String, dynamic>.from(resultado), 'projetoId': projetoId},
+        executor: db,
+        marcarPendente: false,
+      );
     }
+    return true;
   }
 
   static const Set<String> _colunasProjetos = {
     'id', 'cnpjEmpresa', 'tipoProjeto', 'ferramentasRequeridas', 'ferramentasEscaneadas',
     'leiturasOcr', 'dataCriacao', 'operadorResponsavel', 'templateUtilizado', 'sincronizado',
-    'sistemaId', 'area', 'ensaiosSelecionados', 'status', 'history', 'paralelismo', 'validadeTestesMeses',
+    'sistemaId', 'area', 'ensaiosSelecionados', 'status', 'history', 'paralelismo', 'validadeTestesMeses', 'versaoLocal',
   };
 
+  /// Envia os projetos pendentes. Pedidos feitos durante um envio em andamento geram mais uma rodada
+  /// ao final, para que alterações gravadas no meio do caminho também subam.
   Future<int> sincronizarProjetosPendentes() {
     final sincronizacaoAtual = _sincronizacaoEmAndamento;
-    if (sincronizacaoAtual != null) return sincronizacaoAtual;
+    if (sincronizacaoAtual != null) {
+      _repetirSincronizacao = true;
+      return sincronizacaoAtual;
+    }
 
-    final novaSincronizacao = _sincronizarProjetosPendentes();
+    final novaSincronizacao = _executarRodadasDeSincronizacao();
     _sincronizacaoEmAndamento = novaSincronizacao;
     novaSincronizacao.then(
       (_) {
@@ -663,69 +772,104 @@ class DatabaseHelper implements ExecucaoDatabase {
     return novaSincronizacao;
   }
 
+  Future<int> _executarRodadasDeSincronizacao() async {
+    var total = 0;
+    do {
+      _repetirSincronizacao = false;
+      total += await _sincronizarProjetosPendentes();
+    } while (_repetirSincronizacao);
+    return total;
+  }
+
+  Future<Map<String, dynamic>> _payloadCompleto(Map<String, dynamic> projeto) async {
+    final projetoId = projeto['id'].toString();
+    return {
+      'id': projeto['id'],
+      'cnpjEmpresa': projeto['cnpjEmpresa'],
+      'tipoProjeto': projeto['tipoProjeto'],
+      'ferramentasRequeridas': jsonDecode(projeto['ferramentasRequeridas'] ?? '[]'),
+      'ferramentasEscaneadas': jsonDecode(projeto['ferramentasEscaneadas'] ?? '{}'),
+      'leiturasOcr': jsonDecode(projeto['leiturasOcr'] ?? '[]'),
+      'dataCriacao': projeto['dataCriacao'],
+      'operadorResponsavel': projeto['operadorResponsavel'],
+      'templateUtilizado': projeto['templateUtilizado'],
+      'sistemaId': projeto['sistemaId'],
+      'area': projeto['area'],
+      'ensaiosSelecionados': jsonDecode(projeto['ensaiosSelecionados'] ?? '[]'),
+      'status': projeto['status'] ?? 'rascunho',
+      'history': jsonDecode(projeto['history'] ?? '[]'),
+      'paralelismo': projeto['paralelismo'] == null ? null : jsonDecode(projeto['paralelismo'].toString()),
+      'validadeTestesMeses': projeto['validadeTestesMeses'],
+      'salas': await getSalasComFiltrosPorProjeto(projetoId),
+      'handlingUnits': await _handlingUnitsComFiltrosPorProjeto(projetoId),
+      'pontosLeitura': await getPontosLeituraPorProjeto(projetoId),
+      'resultadosEnsaios': await getResultadosEnsaioPorProjeto(projetoId),
+    };
+  }
+
   Future<int> _sincronizarProjetosPendentes() async {
     final projetosPendentes = await getProjetosPendentes();
     if (projetosPendentes.isEmpty) return 0;
 
     final firestore = FirebaseFirestore.instance;
-    final db = await database;
     var sincronizados = 0;
 
     for (final projeto in projetosPendentes) {
+      final projetoId = projeto['id'].toString();
+      final versao = (projeto['versaoLocal'] as num?)?.toInt() ?? 0;
+      final referencia = firestore.collection(FirestoreColecoes.projetos).doc(projetoId);
+      Object? statusNuvem;
+      var existeNaNuvem = true;
       try {
-        final projetoId = projeto['id'].toString();
-        final payload = {
-          'id': projeto['id'],
-          'cnpjEmpresa': projeto['cnpjEmpresa'],
-          'tipoProjeto': projeto['tipoProjeto'],
-          'ferramentasRequeridas': jsonDecode(projeto['ferramentasRequeridas'] ?? '[]'),
-          'ferramentasEscaneadas': jsonDecode(projeto['ferramentasEscaneadas'] ?? '{}'),
-          'leiturasOcr': jsonDecode(projeto['leiturasOcr'] ?? '[]'),
-          'dataCriacao': projeto['dataCriacao'],
-          'operadorResponsavel': projeto['operadorResponsavel'],
-          'templateUtilizado': projeto['templateUtilizado'],
-          'sistemaId': projeto['sistemaId'],
-          'area': projeto['area'],
-          'ensaiosSelecionados': jsonDecode(projeto['ensaiosSelecionados'] ?? '[]'),
-          'status': projeto['status'] ?? 'rascunho',
-          'history': jsonDecode(projeto['history'] ?? '[]'),
-          'paralelismo': projeto['paralelismo'] == null ? null : jsonDecode(projeto['paralelismo'].toString()),
-          'validadeTestesMeses': projeto['validadeTestesMeses'],
-          'salas': await getSalasComFiltrosPorProjeto(projetoId),
-          'handlingUnits': await _handlingUnitsComFiltrosPorProjeto(projetoId),
-          'pontosLeitura': await getPontosLeituraPorProjeto(projetoId),
-          'resultadosEnsaios': await getResultadosEnsaioPorProjeto(projetoId),
-        };
+        // Leitura direto do servidor: sem internet falha logo, em vez de comparar com o cache.
+        final snapshot = await referencia.get(const GetOptions(source: Source.server)).timeout(limiteNuvem);
+        final nuvem = snapshot.data();
+        statusNuvem = nuvem?['status'];
+        existeNaNuvem = nuvem != null;
 
-        await _reconciliarAutorizacoesOffline(payload);
-        await firestore
-          .collection(FirestoreColecoes.projetos)
-          .doc(projetoId)
-          .set(payload, SetOptions(merge: true));
-        await db.update(
-          'projetos',
-          {'sincronizado': 1},
-          where: 'id = ?',
-          whereArgs: [projeto['id']],
-        );
-        sincronizados++;
-      } on FirebaseException catch (erro) {
-        if (erro.code == 'permission-denied' &&
-            projeto['status']?.toString() == 'aprovado') {
-          await db.update(
-            'projetos',
-            {'sincronizado': 1},
-            where: 'id = ?',
-            whereArgs: [projeto['id']],
-          );
-          debugPrint(
-            'Projeto ${projeto['id']} já está aprovado na nuvem; sincronização local encerrada.',
-          );
-        } else {
-          debugPrint('Falha ao sincronizar projeto ${projeto['id']}: $erro');
+        if (nuvem != null && SincronizacaoProjeto.nuvemAprovada(statusNuvem)) {
+          await _marcarSincronizadoSeInalterado(projetoId, versao);
+          debugPrint('Projeto $projetoId já está aprovado na nuvem; alterações locais não serão enviadas.');
+          continue;
         }
+
+        final local = await _payloadCompleto(projeto);
+        await _reconciliarAutorizacoesOffline(local);
+
+        if (nuvem == null) {
+          // Projeto criado sem internet: vai inteiro.
+          await referencia.set(local).timeout(limiteNuvem);
+        } else {
+          final alteracoes = SincronizacaoProjeto.alteracoes(local: local, nuvem: nuvem);
+          if (!alteracoes.vazio) {
+            await referencia.set({
+              ...alteracoes.campos,
+              if (alteracoes.historicoNovo.isNotEmpty) 'history': FieldValue.arrayUnion(alteracoes.historicoNovo),
+            }, SetOptions(merge: true)).timeout(limiteNuvem);
+          }
+        }
+        if (await _marcarSincronizadoSeInalterado(projetoId, versao)) sincronizados++;
+      } on FirebaseException catch (erro) {
+        if (erro.code == 'permission-denied' && SincronizacaoProjeto.nuvemJaAvancou(statusNuvem)) {
+          // O relatório já está em aprovação na nuvem: o técnico não pode mais alterá-lo.
+          await _marcarSincronizadoSeInalterado(projetoId, versao);
+          debugPrint('Projeto $projetoId já está em aprovação na nuvem ($statusNuvem); envio local encerrado.');
+        } else if (erro.code == 'permission-denied' && !existeNaNuvem) {
+          // Foi removido do banco e este perfil não pode recriá-lo: deixa de ser pendente e o próximo
+          // download o apaga do aparelho.
+          await _marcarSincronizadoSeInalterado(projetoId, versao);
+          debugPrint('Projeto $projetoId não existe mais na nuvem; cópia local descartada no próximo download.');
+        } else if (erro.code == 'unavailable') {
+          debugPrint('Sem conexão com a nuvem; envio dos projetos pendentes adiado.');
+          break;
+        } else {
+          debugPrint('Falha ao sincronizar projeto $projetoId: $erro');
+        }
+      } on TimeoutException {
+        debugPrint('A nuvem não respondeu a tempo; envio dos projetos pendentes adiado.');
+        break;
       } catch (e) {
-        debugPrint('Falha ao sincronizar projeto ${projeto['id']}: $e');
+        debugPrint('Falha ao sincronizar projeto $projetoId: $e');
       }
     }
     return sincronizados;
@@ -925,15 +1069,32 @@ class DatabaseHelper implements ExecucaoDatabase {
   }
 
   // --- MÉTODOS GERENCIAIS DE PONTOS DE LEITURA ---
+  static const Set<String> _colunasPontosLeitura = {
+    'id', 'projetoId', 'salaId', 'ensaioTipo', 'numeroPonto', 'valor05um', 'valor5um', 'fotoEvidenciaUrl',
+    'dataHoraCaptura', 'filtroId', 'filtroIndice', 'estado',
+  };
+
+  static const Set<String> _colunasResultadosEnsaio = {
+    'id', 'projetoId', 'salaId', 'ensaioTipo', 'conforme', 'observacoes', 'tecnicoEmail', 'dataHora', 'dados',
+  };
+
   @override
-  Future<int> insertPontoLeitura(Map<String, dynamic> ponto, {DatabaseExecutor? executor}) async {
+  Future<int> insertPontoLeitura(
+    Map<String, dynamic> ponto, {
+    DatabaseExecutor? executor,
+    bool marcarPendente = true,
+  }) async {
     final db = executor ?? await database;
-    return await db.insert('pontos_leitura', ponto, conflictAlgorithm: ConflictAlgorithm.replace);
+    final mapa = Map<String, dynamic>.from(ponto)..removeWhere((chave, _) => !_colunasPontosLeitura.contains(chave));
+    final linhas = await db.insert('pontos_leitura', mapa, conflictAlgorithm: ConflictAlgorithm.replace);
+    if (marcarPendente) await marcarProjetoPendente(mapa['projetoId']?.toString() ?? '', executor: db);
+    return linhas;
   }
 
   Future<List<Map<String, dynamic>>> getPontosLeituraPorProjeto(String projetoId) async {
     final db = await database;
-    return await db.query('pontos_leitura', where: 'projetoId = ?', whereArgs: [projetoId]);
+    // Ordem fixa: a comparação com a nuvem não acusa mudança só porque a consulta veio em outra ordem.
+    return await db.query('pontos_leitura', where: 'projetoId = ?', whereArgs: [projetoId], orderBy: 'id');
   }
 
   @override
@@ -949,6 +1110,11 @@ class DatabaseHelper implements ExecucaoDatabase {
   @override
   Future<int> deletePontosLeituraPorSalaEEnsaio(String salaId, String ensaioTipo) async {
     final db = await database;
+    await db.rawUpdate(
+      'UPDATE projetos SET sincronizado = 0, versaoLocal = COALESCE(versaoLocal, 0) + 1 '
+      'WHERE id IN (SELECT projetoId FROM pontos_leitura WHERE salaId = ? AND ensaioTipo = ?)',
+      [salaId, ensaioTipo],
+    );
     return await db.delete(
       'pontos_leitura',
       where: 'salaId = ? AND ensaioTipo = ?',
@@ -956,9 +1122,14 @@ class DatabaseHelper implements ExecucaoDatabase {
     );
   }
 
-  Future<int> inserirResultadoEnsaio(Map<String, dynamic> resultado, {DatabaseExecutor? executor}) async {
+  Future<int> inserirResultadoEnsaio(
+    Map<String, dynamic> resultado, {
+    DatabaseExecutor? executor,
+    bool marcarPendente = true,
+  }) async {
     final db = executor ?? await database;
     final mapa = Map<String, dynamic>.from(resultado)
+      ..removeWhere((chave, _) => !_colunasResultadosEnsaio.contains(chave))
       ..['dataHora'] = resultado['dataHora'] is Timestamp
           ? (resultado['dataHora'] as Timestamp).toDate().toIso8601String()
           : resultado['dataHora']?.toString()
@@ -968,12 +1139,15 @@ class DatabaseHelper implements ExecucaoDatabase {
               ? 1
               : 0
       ..['dados'] = jsonEncode(resultado['dados'] ?? {});
-    return await db.insert('resultados_ensaio', mapa, conflictAlgorithm: ConflictAlgorithm.replace);
+    final linhas = await db.insert('resultados_ensaio', mapa, conflictAlgorithm: ConflictAlgorithm.replace);
+    if (marcarPendente) await marcarProjetoPendente(mapa['projetoId']?.toString() ?? '', executor: db);
+    return linhas;
   }
 
   Future<List<Map<String, dynamic>>> getResultadosEnsaioPorProjeto(String projetoId) async {
     final db = await database;
-    final resultados = await db.query('resultados_ensaio', where: 'projetoId = ?', whereArgs: [projetoId]);
+    final resultados =
+        await db.query('resultados_ensaio', where: 'projetoId = ?', whereArgs: [projetoId], orderBy: 'id');
     return resultados.map(_decodificarResultadoEnsaio).toList();
   }
 
@@ -999,44 +1173,33 @@ class DatabaseHelper implements ExecucaoDatabase {
 
   // Atualiza só o campo de ferramentas escaneadas (usado quando o técnico vincula instrumentos
   // durante a execução de um ensaio em campo, sem precisar regravar o projeto inteiro).
-  Future<int> atualizarFerramentasEscaneadasProjeto(String projetoId, Map<String, dynamic> ferramentas) async {
-    final db = await database;
-    return await db.update(
-      'projetos',
-      {'ferramentasEscaneadas': jsonEncode(ferramentas)},
-      where: 'id = ?',
-      whereArgs: [projetoId],
-    );
-  }
+  Future<int> atualizarFerramentasEscaneadasProjeto(String projetoId, Map<String, dynamic> ferramentas) =>
+      _atualizarCampoPendente(projetoId, 'ferramentasEscaneadas', jsonEncode(ferramentas));
 
-  Future<int> atualizarParalelismoProjeto(String projetoId, Map<String, dynamic> paralelismo) async {
-    final db = await database;
-    return await db.update(
-      'projetos',
-      {'paralelismo': jsonEncode(paralelismo)},
-      where: 'id = ?',
-      whereArgs: [projetoId],
-    );
-  }
+  Future<int> atualizarParalelismoProjeto(String projetoId, Map<String, dynamic> paralelismo) =>
+      _atualizarCampoPendente(projetoId, 'paralelismo', jsonEncode(paralelismo));
 
   // Atualiza o status do fluxo de aprovação (rascunho/pronto_para_campo/em_revisao/aprovado)
-  // e acrescenta uma entrada no histórico de auditoria (quem, quando, campo, valores).
+  // e grava o histórico de auditoria completo (quem, quando, campo, valores). Sempre fica pendente:
+  // quem marca como enviado é só a sincronização, depois de conferir o projeto inteiro com a nuvem.
   Future<int> atualizarStatusEHistoricoProjeto(
     String projetoId, {
     required String novoStatus,
     required List<Map<String, dynamic>> historicoCompleto,
-    bool sincronizado = false,
   }) async {
     final db = await database;
-    return await db.update(
-      'projetos',
-      {
-        'status': novoStatus,
-        'history': jsonEncode(historicoCompleto),
-        'sincronizado': sincronizado ? 1 : 0,
-      },
-      where: 'id = ?',
-      whereArgs: [projetoId],
+    return db.rawUpdate(
+      'UPDATE projetos SET status = ?, history = ?, sincronizado = 0, '
+      'versaoLocal = COALESCE(versaoLocal, 0) + 1 WHERE id = ?',
+      [novoStatus, jsonEncode(historicoCompleto), projetoId],
+    );
+  }
+
+  Future<int> _atualizarCampoPendente(String projetoId, String coluna, String valor) async {
+    final db = await database;
+    return db.rawUpdate(
+      'UPDATE projetos SET $coluna = ?, sincronizado = 0, versaoLocal = COALESCE(versaoLocal, 0) + 1 WHERE id = ?',
+      [valor, projetoId],
     );
   }
 }

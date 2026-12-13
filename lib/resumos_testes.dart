@@ -1,6 +1,8 @@
 // lib/resumos_testes.dart
 // "Resumo do teste" por tipo de projeto: o mesmo teste tem textos diferentes em cada modelo do cliente
-// (ex.: Visualização do Fluxo Laminar x HVAC). Textos padrão enviados pela cliente em 25/11/2026.
+// (ex.: Visualização do Fluxo Laminar x HVAC). Textos padrão enviados pela cliente em 25/11/2026 e revisados
+// em 13/12/2026; os testes que a cliente não listou usam o texto do próprio modelo Word do tipo, para a
+// pré-visualização sair igual ao documento entregue.
 import 'ensaio_model.dart';
 import 'teste_catalogo_model.dart';
 
@@ -26,6 +28,14 @@ class ResumosTestes {
       'unidirecional de ar atende à classificação de limpeza especificada em projeto, sendo realizada no(s) '
       'estado(s) ocupacional(is) “Em repouso” e/ou “Em operação”';
 
+  // Vazão e pressão: mesmos textos no HVAC e na Capela de Exaustão (lista da cliente de 13/12/2026).
+  static const String _vazao = 'Verificar a vazão de ar de insuflação no interior de cada sala. Utilizando a vazão '
+      'total da sala determina-se o número de troca / renovações de ar de cada sala limpa.';
+  static const String _pressao = 'Verificar a capacidade da instalação como um todo, em manter as diferenças de '
+      'pressão e o sentido de fluxo especificado em projeto.';
+
+  static const String _visualizacaoSentido = 'Este teste é aplicado para visualizar o sentido do fluxo de ar';
+
   static const Map<TipoEnsaio, String> _cabine = {
     TipoEnsaio.avaliacaoFiltragem: _avaliacao,
     TipoEnsaio.velocidadeFluxo: _velocidade,
@@ -36,27 +46,55 @@ class ResumosTestes {
     TipoEnsaio.contagemParticulas: _contagemEquipamento,
   };
 
+  // Pesagem e Amostragem: a visualização verifica o escape de ar da cabine (modelo Word de cada uma).
+  static const Map<TipoEnsaio, String> _pesagem = {
+    ..._cabine,
+    TipoEnsaio.visualizacaoFluxo: 'Verificar o sentido do fluxo de ar e a ausência de escape de ar do interior da '
+        'cabine.',
+  };
+
   static const Map<String, Map<TipoEnsaio, String>> padroes = {
     EnsaioModel.tipoFluxoLaminar: {
       ..._cabine,
-      TipoEnsaio.visualizacaoFluxo: 'Este teste é aplicado para visualizar o sentido do fluxo de ar',
+      TipoEnsaio.visualizacaoFluxo: _visualizacaoSentido,
+      TipoEnsaio.inducaoContaminacao: 'Verificar se o sistema de ventilação, exaustão ou fluxo de ar é eficiente em '
+          'impedir que um contaminante liberado em um ponto específico se espalhe para outras áreas, especialmente '
+          'para áreas protegidas, para o operador ou para o meio ambiente.',
     },
-    EnsaioModel.tipoCabineSegurancaBiologica: _cabine,
-    EnsaioModel.tipoPesagem: _cabine,
-    EnsaioModel.tipoAmostragem: _cabine,
+    // A CSB não tem paralelismo; luminosidade e contagem falam da cabine, como no modelo Word.
+    EnsaioModel.tipoCabineSegurancaBiologica: {
+      TipoEnsaio.avaliacaoFiltragem: _avaliacao,
+      TipoEnsaio.velocidadeFluxo: _velocidade,
+      TipoEnsaio.integridadeFiltros: _integridade,
+      TipoEnsaio.nivelRuido: _ruido,
+      TipoEnsaio.luminosidade: 'Determinar o nível de intensidade e a uniformidade luminosa no interior da cabine '
+          'no plano de trabalho',
+      TipoEnsaio.contagemParticulas: 'Verificar se a Contagem de Partículas Não Viáveis da cabine atende à '
+          'classificação de limpeza especificada em projeto, sendo realizada no(s) estado(s) ocupacional(is) '
+          '“Em repouso” e/ou “Em operação”',
+      TipoEnsaio.visualizacaoFluxo: _visualizacaoSentido,
+      TipoEnsaio.inducaoContaminacao: 'Verificar se a cabine impede a passagem do aerossol de desafio (DOP/PAO) do '
+          'lado sujo para o lado limpo',
+    },
+    EnsaioModel.tipoPesagem: _pesagem,
+    EnsaioModel.tipoAmostragem: _pesagem,
     EnsaioModel.tipoCapelaExaustao: {
       TipoEnsaio.velocidadeFluxo: 'Este teste tem por finalidade determinar a velocidade média do ar de admissão '
           'através da abertura de acesso à área de trabalho',
+      TipoEnsaio.vazaoInsuflacao: _vazao,
+      TipoEnsaio.pressao: _pressao,
+      TipoEnsaio.nivelRuido: _ruido,
+      TipoEnsaio.luminosidade: 'Determinar o nível de intensidade e a uniformidade luminosa no interior da Capela '
+          'de Exaustão no plano de trabalho',
+      TipoEnsaio.visualizacaoFluxo: _visualizacaoSentido,
     },
     EnsaioModel.tipoHvac: {
-      TipoEnsaio.vazaoInsuflacao: 'Verificar a vazão de ar de insuflação no interior de cada sala. Utilizando a '
-          'vazão total da sala determina-se o número de troca / renovações de ar de cada sala limpa.',
+      TipoEnsaio.vazaoInsuflacao: _vazao,
       TipoEnsaio.perdaCargaFiltros:
           'Verificar se os filtros Hepa estão com sua perda de carga dentro da sua especificação.',
       TipoEnsaio.integridadeFiltros: 'Verificar se o sistema de filtragem está corretamente instalado;\n'
           'Verificar a ausência de vazamento relevante ao desempenho da limpeza da instalação.',
-      TipoEnsaio.pressao: 'Verificar a capacidade da instalação como um todo, em manter as diferenças de pressão '
-          'e o sentido de fluxo especificado em projeto.',
+      TipoEnsaio.pressao: _pressao,
       TipoEnsaio.visualizacaoFluxo: 'Verificar o sentido correto do fluxo de ar entre as salas classificadas',
       TipoEnsaio.temperaturaUmidade: 'Verificar a capacidade do Sistema de Tratamento de Ar em manter o nível de '
           'temperatura e umidade no interior de cada sala (ou zona) limpa de acordo com os valores especificados '

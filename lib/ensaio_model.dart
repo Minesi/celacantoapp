@@ -169,7 +169,7 @@ class EnsaioModel {
         tipo: TipoEnsaio.vazaoInsuflacao,
         nome: 'Vazão de Insuflação e Nº de Trocas de Ar',
         ferramentasNecessarias: const ['Balômetro'],
-        aplicavelTiposProjeto: const [tipoHvac],
+        aplicavelTiposProjeto: const [tipoHvac, tipoCapelaExaustao],
       ),
       EnsaioModel(
         tipo: TipoEnsaio.perdaCargaFiltros,
@@ -205,7 +205,7 @@ class EnsaioModel {
         tipo: TipoEnsaio.pressao,
         nome: 'Diferencial de Pressão entre Salas',
         ferramentasNecessarias: const ['Manômetro'],
-        aplicavelTiposProjeto: const [tipoHvac],
+        aplicavelTiposProjeto: const [tipoHvac, tipoCapelaExaustao],
       ),
       EnsaioModel(
         tipo: TipoEnsaio.visualizacaoFluxo,
