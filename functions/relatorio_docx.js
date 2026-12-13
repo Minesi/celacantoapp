@@ -177,4 +177,4 @@ async function renderizarDocx(documento) {
   return Packer.toBuffer(doc);
 }
 
-module.exports = { renderizarDocx, tamanhoDaImagem };
+module.exports = { renderizarDocx, tamanhoDaImagem, baixarImagem };

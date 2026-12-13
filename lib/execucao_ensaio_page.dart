@@ -134,6 +134,8 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
   bool _salvando = false;
   bool _enviandoFoto = false;
   final Map<String, String> _origemLeituras = {};
+  // Foto de cada leitura feita pela câmera (URL no Storage, ou local://caminho enquanto não sobe).
+  final Map<String, String> _fotosOcr = {};
   Map<String, dynamic> _integridade = {};
   late final List<bool?> _verificacoesVisualizacao = List<bool?>.filled(_rotulosVerificacoes.length, null);
   final TextEditingController _tempoDissipacaoController = TextEditingController();
@@ -190,6 +192,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
         'estado': _estadoContagem,
         'verificacoes': _verificacoesVisualizacao,
         'foto': _fotoEvidenciaUrl,
+        'fotosOcr': Map<String, String>.of(_fotosOcr),
       };
 
   Future<void> _gravarRascunho() async {
@@ -240,6 +243,13 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
     }
     final foto = rascunho['foto']?.toString() ?? '';
     if (foto.isNotEmpty && (_fotoEvidenciaUrl ?? '').isEmpty) _fotoEvidenciaUrl = foto;
+    final fotosOcr = rascunho['fotosOcr'];
+    if (fotosOcr is Map) {
+      fotosOcr.forEach((chave, url) {
+        final endereco = url?.toString() ?? '';
+        if (endereco.isNotEmpty) _fotosOcr.putIfAbsent(chave.toString(), () => endereco);
+      });
+    }
     if (_ehDuploEstado && _estadosContagem.contains(rascunho['estado']?.toString())) {
       _estadoContagem = rascunho['estado'].toString();
       _controllersPrincipais = _contagemPrincipaisPorEstado[_estadoContagem]!;
@@ -435,6 +445,14 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
       _tempoDissipacaoController.text = dados['tempoDissipacao']?.toString() ?? '';
     _tempoRecuperacaoController.text = dados['tempoRecuperacao']?.toString() ?? '';
       if (dados['integridade'] is Map) _integridade = Map<String, dynamic>.from(dados['integridade'] as Map);
+      if (dados['fotosOcr'] is List) {
+        for (final item in dados['fotosOcr'] as List) {
+          if (item is! Map) continue;
+          final chave = item['chave']?.toString() ?? '';
+          final url = item['url']?.toString() ?? '';
+          if (chave.isNotEmpty && url.isNotEmpty) _fotosOcr[chave] = url;
+        }
+      }
       if (dados['verificacoesVisualizacao'] is List) {
         final verificacoes = dados['verificacoesVisualizacao'] as List;
         for (var i = 0; i < verificacoes.length && i < _verificacoesVisualizacao.length; i++) {
@@ -499,8 +517,19 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
     final path = await capturador(context);
     if (path == null) return;
 
-    var urlFinal = 'local://$path';
     setState(() => _enviandoFoto = true);
+    final urlFinal = await _enviarFoto(path);
+
+    if (!mounted) return;
+    setState(() {
+      _fotoEvidenciaUrl = urlFinal;
+      _enviandoFoto = false;
+    });
+  }
+
+  /// Sobe a foto para o Storage. Sem conexão, devolve local://caminho para tentar de novo depois.
+  Future<String> _enviarFoto(String path, {String prefixo = ''}) async {
+    if (path.startsWith('local://')) path = path.substring('local://'.length);
     try {
       final caminhoNormalizado = path.toLowerCase();
       final extensao = caminhoNormalizado.endsWith('.png')
@@ -512,21 +541,40 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
                   : '.jpg';
       final caminhoStorage =
           'evidencias/${widget.projetoId}/${widget.sala.id}/${widget.ensaio.tipo.name}/'
-          '${DateTime.now().millisecondsSinceEpoch}$extensao';
+          '$prefixo${DateTime.now().microsecondsSinceEpoch}$extensao';
       final enviar = widget.enviarEvidencia ?? enviarImagemStorage;
-      urlFinal = await enviar(
-        caminhoArquivo: path,
-        caminhoStorage: caminhoStorage,
-      );
+      return await enviar(caminhoArquivo: path, caminhoStorage: caminhoStorage);
     } catch (e) {
-      debugPrint('Evidência salva apenas localmente (offline?): $e');
+      debugPrint('Foto salva apenas localmente (offline?): $e');
+      return 'local://$path';
     }
+  }
 
-    if (!mounted) return;
-    setState(() {
-      _fotoEvidenciaUrl = urlFinal;
-      _enviandoFoto = false;
-    });
+  /// Fotos das leituras pela câmera: guarda o caminho local na hora e troca pela URL quando subir.
+  Future<void> _enviarFotosOcr(Map<String, String> caminhosPorChave) async {
+    for (final entrada in caminhosPorChave.entries) {
+      final url = await _enviarFoto(entrada.value, prefixo: 'ocr_');
+      if (!mounted) return;
+      // Se o técnico refez a leitura enquanto subia, a foto nova vale.
+      if (_fotosOcr[entrada.key] != 'local://${entrada.value}') continue;
+      setState(() => _fotosOcr[entrada.key] = url);
+      _marcarAlterado();
+    }
+  }
+
+  /// Antes de gravar, tenta de novo subir as fotos que ficaram só no aparelho.
+  Future<void> _reenviarFotosLocais() async {
+    final evidencia = _fotoEvidenciaUrl ?? '';
+    if (evidencia.startsWith('local://')) {
+      final url = await _enviarFoto(evidencia);
+      if (!url.startsWith('local://')) _fotoEvidenciaUrl = url;
+    }
+    for (final chave in _fotosOcr.keys.toList()) {
+      final atual = _fotosOcr[chave]!;
+      if (!atual.startsWith('local://')) continue;
+      final url = await _enviarFoto(atual, prefixo: 'ocr_');
+      if (!url.startsWith('local://')) _fotosOcr[chave] = url;
+    }
   }
 
   String _chaveLeitura(String estado, bool secundario, int indice) =>
@@ -657,15 +705,25 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
     if (restantes < 1) return;
     final resultado = await capturador(context, nomeFerramenta, restantes);
     if (resultado == null || !mounted) return;
+    final fotosParaEnviar = <String, String>{};
     setState(() {
       for (var k = 0; k < resultado.valores.length; k++) {
         final indice = indiceInicial + k;
         if (indice >= controllers.length) break;
+        final chave = _chaveLeitura(estado, secundario, indice);
         controllers[indice].text = resultado.valores[k];
-        _origemLeituras[_chaveLeitura(estado, secundario, indice)] =
-            resultado.digitadosManualmente[k] ? 'manual' : 'ocr';
+        _origemLeituras[chave] = resultado.digitadosManualmente[k] ? 'manual' : 'ocr';
+        final caminhoFoto = k < resultado.caminhosFotos.length ? resultado.caminhosFotos[k] : null;
+        if (caminhoFoto != null && caminhoFoto.isNotEmpty) {
+          _fotosOcr[chave] = 'local://$caminhoFoto';
+          fotosParaEnviar[chave] = caminhoFoto;
+        }
       }
     });
+    if (fotosParaEnviar.isNotEmpty) {
+      _marcarAlterado();
+      unawaited(_enviarFotosOcr(fotosParaEnviar));
+    }
   }
 
   Future<ResultadoCapturaOcr?> _abrirCapturaOcr(BuildContext contexto, String nomeFerramenta, int maxLeituras) =>
@@ -886,6 +944,31 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
     return ResultadoValidacaoEnsaio(erros: erros, conforme: temCriterio ? conforme : null);
   }
 
+  /// Fotos das leituras pela câmera, com o ponto e o valor que ficou no campo.
+  List<Map<String, dynamic>> _listaFotosOcr() {
+    final lista = <Map<String, dynamic>>[];
+    final estados = _ehDuploEstado ? _estadosContagem : [_estadoContagem];
+    for (final estado in estados) {
+      for (final secundario in [false, true]) {
+        final controllers = secundario ? _secundariosDo(estado) : _principaisDo(estado);
+        for (var i = 0; i < controllers.length; i++) {
+          final chave = _chaveLeitura(estado, secundario, i);
+          final url = _fotosOcr[chave];
+          if (url == null || url.isEmpty) continue;
+          lista.add({
+            'chave': chave,
+            'url': url,
+            'numeroPonto': i + 1,
+            'estado': estado,
+            'campo': secundario ? 'secundario' : 'principal',
+            'valor': controllers[i].text.trim(),
+          });
+        }
+      }
+    }
+    return lista;
+  }
+
   Map<String, dynamic> _dadosResultadoCalculado() {
     final dados = <String, dynamic>{
       'criterio': _ehVelocidadeComCriterio
@@ -900,6 +983,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
       'vazaoCriterio': _vazaoCriterioController.text.trim(),
       'estado': _estadoContagem,
       if (_ehDuploEstado) 'estados': _estadosContagem,
+      if (_fotosOcr.isNotEmpty) 'fotosOcr': _listaFotosOcr(),
     };
     final valores = _controllersPrincipais
         .map((controller) => double.tryParse(controller.text.trim().replaceAll(',', '.')))
@@ -983,6 +1067,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
   }
 
   Future<void> _persistirPontos() async {
+    await _reenviarFotosLocais();
     await widget.dbHelper.deletePontosLeituraPorSalaEEnsaio(widget.sala.id, widget.ensaio.tipo.name);
     final estados = _ehDuploEstado ? _estadosContagem : [_estadoContagem];
     for (final estado in estados) {

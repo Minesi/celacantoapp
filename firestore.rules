@@ -112,7 +112,7 @@ service cloud.firestore {
             || (isTecnico()
               && request.resource.data.get('status', '') in ['rascunho', 'prontoParaCampo', 'emRevisao']
               && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['ferramentasEscaneadas', 'leiturasOcr', 'pontosLeitura', 'status', 'history', 'paralelismo'])))));
+              .hasOnly(['ferramentasEscaneadas', 'leiturasOcr', 'pontosLeitura', 'resultadosEnsaios', 'status', 'history', 'paralelismo'])))));
 
       allow delete: if false;
     }

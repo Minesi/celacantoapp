@@ -19,8 +19,9 @@ const Docxtemplater = require("docxtemplater");
 const totp = require("./totp");
 const liberacaoPolicy = require("./liberacao_policy");
 const offlineAuthorization = require("./offline_authorization");
-const { renderizarDocx } = require("./relatorio_docx");
-const { construirDocumento, extrairConclusao, conclusaoComResultados, aprovadoEmDuasInstancias } = require("./relatorio_documento");
+const { renderizarDocx, baixarImagem } = require("./relatorio_docx");
+const { construirDocumento, extrairConclusao, conclusaoComResultados, aprovadoEmDuasInstancias, TEXTOS } = require("./relatorio_documento");
+const { coletarFotos, anexarFotosAoZip } = require("./anexo_fotos");
 const {
   aplicarMesclagemVertical,
   aplicarObservacoesPorAnexo,
@@ -479,6 +480,31 @@ async function garantirCodigoRelatorio(projetoId, dominio) {
 // Tipos com modelo Word do cliente (os demais usam o relatório montado pelo sistema).
 const TEMPLATES_DO_CLIENTE = new Set(Object.keys(ARQUIVOS_DE_TEMPLATE));
 
+const MAX_FOTOS_NO_ANEXO = 60;
+
+async function anexarFotosDoProjeto(zip, projeto) {
+  const salasPorId = new Map((projeto.salas || []).map((sala) => [String(sala && sala.id), sala && sala.nome]));
+  const fotos = coletarFotos({
+    resultadosEnsaios: projeto.resultadosEnsaios,
+    pontosLeitura: projeto.pontosLeitura,
+    paralelismo: projeto.paralelismo,
+    nomeEnsaio: (tipo) => (TEXTOS.ensaios[tipo] ? TEXTOS.ensaios[tipo].nome : tipo),
+    nomeSala: (id) => salasPorId.get(id) || "",
+  });
+  const imagens = [];
+  for (const foto of fotos.slice(0, MAX_FOTOS_NO_ANEXO)) {
+    const buffer = await baixarImagem(foto.url);
+    if (buffer) imagens.push({ buffer, legenda: foto.legenda });
+  }
+  try {
+    return anexarFotosAoZip(zip, imagens);
+  } catch (erro) {
+    // Um problema nas fotos não pode impedir a entrega do relatório.
+    console.warn("Falha ao anexar fotos ao relatorio:", erro.message);
+    return 0;
+  }
+}
+
 async function gerarDocx(templateId, projeto, marcarEtapa) {
   const bucket = getStorage().bucket();
   const nomeTemplate = ARQUIVOS_DE_TEMPLATE[templateId] || `${templateId}.docx`;
@@ -520,6 +546,11 @@ async function gerarDocx(templateId, projeto, marcarEtapa) {
 
   // Células com o mesmo filtro/estado viram uma só (vMerge), sem repetir o valor em cada ponto.
   aplicarMesclagemVertical(doc.getZip());
+
+  // Fotos de evidência e das leituras por OCR entram num anexo ao fim do relatório.
+  marcarEtapa("anexo de fotos");
+  await anexarFotosDoProjeto(doc.getZip(), projeto);
+
   const bufferGerado = doc.getZip().generate({ type: "nodebuffer" });
   const nomeArquivo = `relatorios/${projeto.id}/Relatorio_${projeto.id}_${Date.now()}.docx`;
   const arquivoGerado = bucket.file(nomeArquivo);
