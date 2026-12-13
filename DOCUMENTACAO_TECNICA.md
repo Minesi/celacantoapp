@@ -95,11 +95,16 @@ graph TD
 ### 4.3.1 Aprovação em duas instâncias (`projetos_realizados_page.dart`)
 - `emRevisao` → **elaborador** (perfil redator, ou admin) revisa os resultados na mesma tela de revisão
   (pode corrigir leituras) e aprova → `aprovadoElaborador` (histórico `valorNovo: aprovado_elaborador`).
+- Leitura corrigida na revisão (elaborador ou supervisor) recalcula o resultado do ensaio — conformidade,
+  média e DPR, que o relatório usa — com o mesmo cálculo da execução (`lib/calculo_resultado_ensaio.dart`,
+  `CalculoResultadoEnsaio.dosPontos`). "Informativo" e a conformidade marcada à mão (ensaio sem critério
+  calculado) são mantidos; a visualização com verificações continua com as verificações do técnico. Uma
+  mudança de conformidade entra no histórico (`campo: resultadoEnsaio.conforme`, `origem: revisao_recalculo`).
 - `aprovadoElaborador` → **supervisor** (ou admin) revisa, confirma a aprovação irreversível e informa a
   conclusão → `aprovado`; o .docx é gerado. O admin pode fazer as duas aprovações.
 - Envio por e-mail e download só ficam disponíveis com status `aprovado` (botão "Baixar / enviar relatório"
   e diálogo "Relatório pronto"). O e-mail não é mais enviado automaticamente na aprovação.
-- `firestore.rules`: o redator só pode alterar `pontosLeitura`/`status`/`history` de um projeto em
+- `firestore.rules`: o redator só pode alterar `pontosLeitura`/`resultadosEnsaios`/`status`/`history` de um projeto em
   `emRevisao`, levando-o no máximo a `aprovadoElaborador`; o técnico só grava status até `emRevisao`.
   Ninguém (nem supervisor/admin) grava `aprovado` sem o projeto estar antes em `aprovadoElaborador`
   (`transicaoDeAprovacaoValida`), e nenhum projeto é criado já aprovado.

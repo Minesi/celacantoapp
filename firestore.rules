@@ -97,7 +97,8 @@ service cloud.firestore {
       // Redator só altera campos de configuração; técnico só altera campos de resultado;
       // supervisor/admin podem alterar qualquer campo (override).
       // 1ª instância de aprovação: o redator (elaborador) só muda status/histórico/leituras de um
-      // projeto em revisão para "aprovadoElaborador". O técnico não pode pular as etapas de aprovação.
+      // projeto em revisão para "aprovadoElaborador" (e os resultados recalculados quando corrige uma
+      // leitura). O técnico não pode pular as etapas de aprovação.
       allow update: if transicaoDeAprovacaoValida() && (temOverride()
         || (resource.data.status != 'aprovado'
           && historicoNaoReduzido()
@@ -108,7 +109,7 @@ service cloud.firestore {
               && resource.data.status == 'emRevisao'
               && request.resource.data.status in ['emRevisao', 'aprovadoElaborador']
               && request.resource.data.diff(resource.data).affectedKeys()
-                .hasOnly(['pontosLeitura', 'status', 'history']))
+                .hasOnly(['pontosLeitura', 'resultadosEnsaios', 'status', 'history']))
             || (isTecnico()
               && request.resource.data.get('status', '') in ['rascunho', 'prontoParaCampo', 'emRevisao']
               && request.resource.data.diff(resource.data).affectedKeys()

@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'app_theme.dart';
 import 'auth_service.dart';
+import 'calculo_resultado_ensaio.dart';
 import 'database_helper.dart';
 import 'empresa_service.dart';
 import 'ensaio_model.dart';
@@ -283,6 +284,7 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
 
   Future<void> _persistirCorrecoesDeRevisao(
     String projetoId, {
+    required String tipoProjeto,
     required Map<String, List<Map<String, dynamic>>> pontosOriginais,
     required Map<String, List<Map<String, dynamic>>> pontosRevisados,
   }) async {
@@ -331,6 +333,7 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
     for (final alteracao in alteracoes) {
       await _projetoService.adicionarHistorico(projetoId, alteracao);
     }
+    final gruposCorrigidos = <String>{};
     for (final grupo in pontosRevisados.entries) {
       final originais = pontosOriginais[grupo.key] ?? const <Map<String, dynamic>>[];
       for (final ponto in grupo.value) {
@@ -341,9 +344,58 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
           continue;
         }
         await _dbHelper.insertPontoLeitura({...ponto, 'projetoId': projetoId});
+        gruposCorrigidos.add(grupo.key);
       }
     }
-    await _projetoService.sincronizarPontosLeitura(projetoId, exigirSincronizacao: true);
+    final resultadosMudaram = await _recalcularResultadosCorrigidos(projetoId, tipoProjeto, gruposCorrigidos);
+    await _projetoService.sincronizarPontosLeitura(
+      projetoId,
+      exigirSincronizacao: true,
+      incluirResultados: resultadosMudaram,
+    );
+  }
+
+  /// Leitura corrigida na revisão muda a conformidade, a média e o DPR do ensaio (os números que o
+  /// relatório usa): recalcula pelo mesmo cálculo da execução e registra a mudança no histórico.
+  Future<bool> _recalcularResultadosCorrigidos(String projetoId, String tipoProjeto, Set<String> grupos) async {
+    if (grupos.isEmpty) return false;
+    final salas = {
+      for (final sala in await _dbHelper.getSalasComFiltrosPorProjeto(projetoId)) sala['id'].toString(): sala,
+    };
+    var mudou = false;
+    for (final chave in grupos) {
+      final [salaId, nomeTipo] = chave.split('|');
+      final tipo = TipoEnsaio.values.where((t) => t.name == nomeTipo).firstOrNull;
+      final salaBruta = salas[salaId];
+      final resultado = await _dbHelper.getResultadoEnsaio(salaId, nomeTipo);
+      if (tipo == null || salaBruta == null || resultado == null) continue;
+      final calculo = CalculoResultadoEnsaio.dosPontos(
+        sala: SalaModel.fromMap(salaBruta),
+        tipo: tipo,
+        tipoProjeto: tipoProjeto,
+        pontos: await _dbHelper.getPontosLeituraPorSalaEEnsaio(salaId, nomeTipo),
+        dados: resultado['dados'] is Map ? Map<String, dynamic>.from(resultado['dados'] as Map) : const {},
+      );
+      final recalculado = calculo.recalcularResultado(resultado);
+      if (jsonEncode(recalculado) == jsonEncode(resultado)) continue;
+      if (recalculado['conforme'] != resultado['conforme']) {
+        String rotulo(Object? conforme) => conforme == true ? 'conforme' : conforme == false ? 'nao_conforme' : '';
+        await _projetoService.adicionarHistorico(
+          projetoId,
+          HistoryEntry(
+            usuario: widget.emailLogado,
+            dataHora: DateTime.now(),
+            campo: 'resultadoEnsaio.conforme',
+            valorAntigo: rotulo(resultado['conforme']),
+            valorNovo: rotulo(recalculado['conforme']),
+            detalhes: {'salaId': salaId, 'ensaioTipo': nomeTipo, 'origem': 'revisao_recalculo'},
+          ),
+        );
+      }
+      await _dbHelper.inserirResultadoEnsaio(recalculado);
+      mudou = true;
+    }
+    return mudou;
   }
 
   Future<ConclusaoQualificacao?> _perguntarConclusao() async {
@@ -470,6 +522,7 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
       final projetoId = projetoBruto['id'].toString();
       await _persistirCorrecoesDeRevisao(
         projetoId,
+        tipoProjeto: projetoBruto['tipoProjeto']?.toString() ?? '',
         pontosOriginais: resultado.pontosOriginais,
         pontosRevisados: resultado.revisao.pontosPorChave,
       );
@@ -542,6 +595,7 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
       if (pontosOriginais != null && pontosRevisados != null) {
         await _persistirCorrecoesDeRevisao(
           projetoId,
+          tipoProjeto: projetoBruto['tipoProjeto']?.toString() ?? '',
           pontosOriginais: pontosOriginais,
           pontosRevisados: pontosRevisados,
         );

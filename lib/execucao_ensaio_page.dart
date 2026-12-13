@@ -1,9 +1,9 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'app_theme.dart';
 
+import 'calculo_resultado_ensaio.dart';
 import 'calculos_pesagem.dart';
 import 'captura_ocr_page.dart';
 import 'criterios_contagem.dart';
@@ -335,7 +335,6 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
       : _ehTemperaturaUmidade
           ? 'Umidade (%UR)'
           : 'Concentração no lado sujo (μg/l)';
-  bool get _ehRuido => widget.ensaio.tipo == TipoEnsaio.nivelRuido;
   bool get _ehDuploEstado => EstadosMedicao.aplicavelNaSala(widget.sala, widget.ensaio.tipo);
   bool get _exigeFotoEvidencia => ensaioExigeFotoEvidencia(widget.ensaio.tipo);
   bool get _ehRecuperacaoOuEnergia =>
@@ -756,18 +755,6 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
     });
   }
 
-  bool? _parcialIntegridade(String chave) => (_integridade['parcial'] as Map?)?[chave] as bool?;
-
-  Map<String, dynamic> _configuracaoPorEstado(String estado) {
-    final base = widget.sala.configEnsaios[widget.ensaio.tipo.name] ?? const <String, dynamic>{};
-    if (_ehRuido) return _ehPesagem ? {...RegrasPesagem.limiteRuidoPesagem, ...base} : base;
-    if (_ehContagemParticulas) {
-      final semLimiteGeral = Map<String, dynamic>.of(base)..remove('criterioMax')..remove('criterioMax5um');
-      return {...semLimiteGeral, ...ClassificacaoContagem.criteriosDoEstado(widget.sala, estado)};
-    }
-    return base;
-  }
-
   List<Widget> _camposPesagemEspeciais() =>
       _ehVisualizacaoPesagem ? _camposVisualizacaoPesagem() : _camposParalelismoPesagem();
 
@@ -856,93 +843,33 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
         (validacao.conforme != null || _conforme != null || _informativo);
   }
 
-  ResultadoValidacaoEnsaio _validarPontos() {
-    if (_ehAnalise) {
-      final valores = [for (final controller in _controllersPrincipais) controller.text];
-      return ResultadoValidacaoEnsaio(
-        erros: [
-          for (final (i, valor) in valores.indexed)
-            if (valor.trim().isEmpty) '${_rotuloDoIndice(i)}: informe o resultado.',
-          ...RegrasAnalises.errosDosValores(widget.sala, widget.ensaio.tipo, valores),
-        ],
-        conforme: RegrasAnalises.conformeDoEnsaio(widget.sala, widget.ensaio.tipo, valores),
-      );
-    }
-    final resultado = _validarPontosPadrao();
-    if (_ehRecuperacao) {
-      final tempo = RegrasPesagem.numero(_tempoRecuperacaoController.text);
-      return ResultadoValidacaoEnsaio(
-        erros: [
-          ...resultado.erros,
-          if (tempo == null) 'Informe o tempo para restabelecer a condição (min).',
-        ],
-        conforme: tempo == null ? resultado.conforme : resultado.conforme != false && tempo <= 15,
-      );
-    }
-    if (!_ehPesagem) {
-      // Fluxo Laminar: visualização e paralelismo usam os mesmos campos (e regras) da Pesagem.
-      if (_ehVisualizacaoPesagem) {
-        return ResultadoValidacaoEnsaio(
-          erros: resultado.erros,
-          conforme: RegrasPesagem.visualizacaoConforme(_verificacoesVisualizacao),
-        );
-      }
-      if (_ehParalelismoPesagem) {
-        return ResultadoValidacaoEnsaio(
-          erros: resultado.erros,
-          conforme: RegrasPesagem.paralelismoConforme(_numerosDosControllers(_controllersPrincipais)),
-        );
-      }
-      if (_ehVelocidadeComCriterio) {
-        return ResultadoValidacaoEnsaio(
-          erros: resultado.erros,
-          conforme: RegrasPesagem.velocidadeConformePorFiltro(_gruposDeVelocidade(), criterio: _criterioVelocidade),
-        );
-      }
-      return resultado;
-    }
-    final conforme = switch (widget.ensaio.tipo) {
-      TipoEnsaio.velocidadeFluxo =>
-        RegrasPesagem.velocidadeConformePorFiltro(_gruposDeVelocidade(), criterio: _criterioVelocidade),
-      TipoEnsaio.visualizacaoFluxo => RegrasPesagem.visualizacaoConforme(_verificacoesVisualizacao),
-      TipoEnsaio.integridadeFiltros => RegrasPesagem.integridadeFinal(
-          concentracoesPct: _numerosDosControllers(_controllersPrincipais),
-          resultadoParcial: [for (final chave in rotulosParcialIntegridade.keys) _parcialIntegridade(chave)],
-          novoEnsaioConforme: _integridade['novoEnsaioConforme'] as bool?,
-        ),
-      TipoEnsaio.paralelismoFluxo => RegrasPesagem.paralelismoConforme(_numerosDosControllers(_controllersPrincipais)),
-      _ => resultado.conforme,
-    };
-    return ResultadoValidacaoEnsaio(erros: resultado.erros, conforme: conforme);
-  }
-
-  ResultadoValidacaoEnsaio _validarPontosPadrao() {
-    return const ValidacaoEnsaioService().validarPontos(
+  /// Leituras da tela no cálculo compartilhado com a revisão (lib/calculo_resultado_ensaio.dart).
+  CalculoResultadoEnsaio get _calculo {
+    List<String> textos(List<TextEditingController> controllers) => [for (final c in controllers) c.text];
+    final estados = _ehDuploEstado ? _estadosContagem : [_estadoContagem];
+    return CalculoResultadoEnsaio(
+      sala: widget.sala,
       tipo: widget.ensaio.tipo,
-      valoresPrincipais: _controllersPrincipais.map((controller) => controller.text),
-      valoresSecundarios: _controllersSecundarios.map((controller) => controller.text),
-      configuracao: widget.sala.configEnsaios[widget.ensaio.tipo.name] ?? const <String, dynamic>{},
+      tipoProjeto: widget.tipoProjeto,
+      principais: {
+        for (final estado in estados)
+          estado: textos(_ehDuploEstado ? _contagemPrincipaisPorEstado[estado]! : _controllersPrincipais),
+      },
+      secundarios: {
+        for (final estado in estados)
+          estado: textos(_ehDuploEstado ? _contagemSecundariosPorEstado[estado]! : _controllersSecundarios),
+      },
+      filtroIds: widget.filtroIds,
+      dados: {
+        'tempoRecuperacao': _tempoRecuperacaoController.text,
+        'integridade': _integridade,
+        'verificacoesVisualizacao': _verificacoesVisualizacao,
+      },
+      rotuloDoPonto: _rotuloDoIndice,
     );
   }
 
-  ResultadoValidacaoEnsaio _validarTodosPontos() {
-    if (!_ehDuploEstado) return _validarPontos();
-    final erros = <String>[];
-    var conforme = true;
-    var temCriterio = false;
-    for (final estado in _estadosContagem) {
-      final resultado = const ValidacaoEnsaioService().validarPontos(
-        tipo: widget.ensaio.tipo,
-        valoresPrincipais: _contagemPrincipaisPorEstado[estado]!.map((controller) => controller.text),
-        valoresSecundarios: _contagemSecundariosPorEstado[estado]!.map((controller) => controller.text),
-        configuracao: _configuracaoPorEstado(estado),
-      );
-      erros.addAll(resultado.erros.map((erro) => '$estado: $erro'));
-      if (resultado.conforme != null) temCriterio = true;
-      if (resultado.conforme == false) conforme = false;
-    }
-    return ResultadoValidacaoEnsaio(erros: erros, conforme: temCriterio ? conforme : null);
-  }
+  ResultadoValidacaoEnsaio _validarTodosPontos() => _calculo.validar();
 
   /// Fotos das leituras pela câmera, com o ponto e o valor que ficou no campo.
   List<Map<String, dynamic>> _listaFotosOcr() {
@@ -985,21 +912,7 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
       if (_ehDuploEstado) 'estados': _estadosContagem,
       if (_fotosOcr.isNotEmpty) 'fotosOcr': _listaFotosOcr(),
     };
-    final valores = _controllersPrincipais
-        .map((controller) => double.tryParse(controller.text.trim().replaceAll(',', '.')))
-        .whereType<double>()
-        .toList();
-    if (widget.ensaio.tipo == TipoEnsaio.velocidadeFluxo && valores.isNotEmpty) {
-      final media = valores.reduce((a, b) => a + b) / valores.length;
-      final somaQuadrados = valores.fold<double>(0, (soma, valor) {
-        final diferenca = valor - media;
-        return soma + diferenca * diferenca;
-      });
-      final desvioPadrao = valores.length > 1 ? math.sqrt(somaQuadrados / (valores.length - 1)) : 0;
-      dados['media'] = media;
-      dados['desvioPadrao'] = desvioPadrao;
-      dados['desvioPadraoRelativo'] = media == 0 ? null : desvioPadrao / media * 100;
-    }
+    dados.addAll(_calculo.estatisticas());
     if (_ehPesagem && widget.ensaio.tipo == TipoEnsaio.velocidadeFluxo) {
       dados['vazaoPorFiltro'] = _vazaoPorFiltroPesagem();
     }
@@ -1023,22 +936,6 @@ class _ExecucaoEnsaioPageState extends State<ExecucaoEnsaioPage> {
       ];
     }
     return dados;
-  }
-
-  List<double?> _numerosDosControllers(List<TextEditingController> controllers) =>
-      [for (final controller in controllers) RegrasPesagem.numero(controller.text)];
-
-  /// Pontos de velocidade agrupados por unidade de filtro (pontos/filtro da elaboração).
-  /// Sem filtros cadastrados, todos os pontos formam um único grupo.
-  List<List<double?>> _gruposDeVelocidade() {
-    final valores = _numerosDosControllers(_controllersPrincipais);
-    final porFiltro =
-        int.tryParse(widget.sala.configEnsaios[TipoEnsaio.velocidadeFluxo.name]?['pontos']?.toString() ?? '') ?? 0;
-    if (porFiltro < 1 || widget.filtroIds.every((id) => id == null)) return [valores];
-    return [
-      for (var i = 0; i < valores.length; i += porFiltro)
-        valores.sublist(i, math.min(i + porFiltro, valores.length)),
-    ];
   }
 
   List<Map<String, dynamic>> _vazaoPorFiltroPesagem() {

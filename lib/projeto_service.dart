@@ -189,16 +189,22 @@ class ProjetoService implements ExecucaoProjetoService {
   /// veja os resultados na aprovação mesmo em outro aparelho. Com [exigirSincronizacao], espera a
   /// confirmação da nuvem e lança o erro se ela não vier.
   @override
+  /// [incluirResultados]: a revisão recalculou a conformidade/média de algum ensaio e os resultados
+  /// seguem junto com as leituras corrigidas.
   Future<void> sincronizarPontosLeitura(
     String projetoId, {
     bool exigirSincronizacao = false,
+    bool incluirResultados = false,
   }) async {
     if (exigirSincronizacao) {
       final pontos = await _dbHelper.getPontosLeituraPorProjeto(projetoId);
       await _firestore
           .collection(FirestoreColecoes.projetos)
           .doc(projetoId)
-          .set({'pontosLeitura': pontos}, SetOptions(merge: true))
+          .set({
+            'pontosLeitura': pontos,
+            if (incluirResultados) 'resultadosEnsaios': await _dbHelper.getResultadosEnsaioPorProjeto(projetoId),
+          }, SetOptions(merge: true))
           .timeout(_limite);
     }
     _enviarPendencias();
