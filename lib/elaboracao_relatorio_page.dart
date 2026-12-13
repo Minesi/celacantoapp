@@ -281,21 +281,29 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Identificação "${sistema.nome}" excluída.')));
   }
 
-  void _abrirModalNovaSala() {
+  /// Cadastra uma sala nova ou, com [existente], edita a sala já cadastrada (mantendo a configuração dos ensaios).
+  void _abrirModalNovaSala([SalaModel? existente]) {
     if (_handlingUnits.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Cadastre primeiro a máquina que atende a sala.'), backgroundColor: Colors.amber),
       );
       return;
     }
-    final nomeController = TextEditingController();
-    final areaController = TextEditingController();
-    final volumeController = TextEditingController();
-    final filtrosTemp = <FiltroModel>[];
-    GrauSala grauSelecionado = GrauSala.d;
-    String handlingUnitIdSelecionado = _handlingUnits.first.id;
-    bool atendidaPorMaisMaquinas = false;
-    final idsAdicionais = <String>[];
+    String numeroTexto(double valor) => valor == 0 ? '' : valor.toString().replaceAll(RegExp(r'\.0$'), '');
+    final nomeController = TextEditingController(text: existente?.nome ?? '');
+    final areaController = TextEditingController(text: existente == null ? '' : numeroTexto(existente.area));
+    final volumeController = TextEditingController(text: existente == null ? '' : numeroTexto(existente.volume));
+    final filtrosTemp = <FiltroModel>[...?existente?.filtros];
+    GrauSala grauSelecionado = existente?.grau ?? GrauSala.d;
+    String handlingUnitIdSelecionado =
+        _handlingUnits.any((h) => h.id == existente?.handlingUnitId) ? existente!.handlingUnitId : _handlingUnits.first.id;
+    final idsAdicionais = <String>[
+      ...?existente?.handlingUnitIdsAdicionais
+          .where((id) => id != handlingUnitIdSelecionado && _handlingUnits.any((h) => h.id == id)),
+    ];
+    bool atendidaPorMaisMaquinas = idsAdicionais.isNotEmpty;
+    // Ao trocar de máquina, os filtros da sala recomeçam (os da máquina anterior não valem para a nova).
+    final maquinaOriginal = handlingUnitIdSelecionado;
 
     showModalBottomSheet(
       context: context,
@@ -312,7 +320,8 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text('Adicionar Sala', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    Text(existente == null ? 'Adicionar Sala' : 'Editar Sala',
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 16),
                     TextField(
                       controller: nomeController,
@@ -433,15 +442,17 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                       key: ValueKey(handlingUnitIdSelecionado),
                       maquina: _handlingUnits.firstWhere((h) => h.id == handlingUnitIdSelecionado),
                       salasExistentes: _salas,
+                      salaEmEdicaoId: existente?.id,
+                      filtrosIniciais: handlingUnitIdSelecionado == maquinaOriginal ? existente?.filtros ?? const [] : const [],
                       filtros: filtrosTemp,
                     ),
                     const SizedBox(height: 20),
                     ElevatedButton(
                       onPressed: () {
                         if (nomeController.text.trim().isEmpty) return;
-                        final salaId = 'SALA-${DateTime.now().microsecondsSinceEpoch}';
+                        final salaId = existente?.id ?? 'SALA-${DateTime.now().microsecondsSinceEpoch}';
                         setState(() {
-                          _salas.add(SalaModel(
+                          final sala = SalaModel(
                             id: salaId,
                             nome: nomeController.text.trim(),
                             area: double.tryParse(areaController.text.replaceAll(',', '.')) ?? 0,
@@ -463,12 +474,20 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                                   );
                                 })
                                 .toList(),
-                          ));
+                            configEnsaios: existente?.configEnsaios ?? const {},
+                          );
+                          final indice = existente == null ? -1 : _salas.indexWhere((item) => item.id == existente.id);
+                          if (indice >= 0) {
+                            _salas[indice] = sala;
+                          } else {
+                            _salas.add(sala);
+                          }
                         });
                         Navigator.of(context).pop();
                       },
                       style: ElevatedButton.styleFrom(backgroundColor: AppCores.azul, padding: const EdgeInsets.symmetric(vertical: 14)),
-                      child: const Text('Adicionar', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+                      child: Text(existente == null ? 'Adicionar' : 'Salvar',
+                          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
                     ),
                     const SizedBox(height: 24),
                   ],
@@ -2014,12 +2033,13 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
                           : s.filtros.map((f) => f.descricao).join(', ');
                       return Card(
                         child: ListTile(
+                          onTap: () => _abrirModalNovaSala(s),
                           title: Text('${s.nome} — Grau ${s.grau.name.toUpperCase()}'),
                           subtitle: Text(
                               '${s.area} m² · ${s.volume} m³ · $filtros\nMáquina${maquinas.length > 1 ? 's' : ''}: ${maquinas.isEmpty ? '-' : maquinas.join(', ')}'),
                           isThreeLine: true,
                           trailing: IconButton(
-                      tooltip: 'Remover sala',
+                      tooltip: 'Remover sala (toque na sala para editar)',
                       icon: const Icon(Icons.delete_outline, color: Colors.red),
                             onPressed: () => setState(() => _salas.remove(s)),
                           ),
@@ -2279,38 +2299,74 @@ class _EditorFiltrosState extends State<_EditorFiltros> {
 class _EditorFiltrosSala extends StatefulWidget {
   final HandlingUnitModel maquina;
   final List<SalaModel> salasExistentes;
+  final String? salaEmEdicaoId;
+  final List<FiltroModel> filtrosIniciais;
   final List<FiltroModel> filtros;
 
-  const _EditorFiltrosSala({super.key, required this.maquina, required this.salasExistentes, required this.filtros});
+  const _EditorFiltrosSala({
+    super.key,
+    required this.maquina,
+    required this.salasExistentes,
+    required this.filtros,
+    this.salaEmEdicaoId,
+    this.filtrosIniciais = const [],
+  });
 
   @override
   State<_EditorFiltrosSala> createState() => _EditorFiltrosSalaState();
 }
 
+/// Uma linha de filtro da sala. As da máquina mostram quantos ainda estão livres nela, só como
+/// referência; as avulsas são filtros que o elaborador acrescenta direto na sala.
 class _LinhaFiltroSala {
-  final FiltroModel base;
-  final int maxQuantidade;
+  final FiltroModel? base;
+  final int livresNaMaquina;
+  TipoFiltro tipo;
   final TextEditingController quantidade;
+  final TextEditingController marca;
+  final TextEditingController modelo;
+  final TextEditingController dimensoes;
 
-  _LinhaFiltroSala({required this.base, required this.maxQuantidade}) : quantidade = TextEditingController(text: '0');
+  _LinhaFiltroSala.daMaquina({required FiltroModel this.base, required this.livresNaMaquina, int quantidadeInicial = 0})
+      : tipo = base.tipo,
+        quantidade = TextEditingController(text: quantidadeInicial.toString()),
+        marca = TextEditingController(text: base.marca),
+        modelo = TextEditingController(text: base.modelo),
+        dimensoes = TextEditingController(text: base.dimensoes);
+
+  _LinhaFiltroSala.avulsa({FiltroModel? inicial})
+      : base = null,
+        livresNaMaquina = 0,
+        tipo = inicial?.tipo ?? TipoFiltro.h14,
+        quantidade = TextEditingController(text: (inicial?.quantidade ?? 1).toString()),
+        marca = TextEditingController(text: inicial?.marca ?? ''),
+        modelo = TextEditingController(text: inicial?.modelo ?? ''),
+        dimensoes = TextEditingController(text: inicial?.dimensoes ?? '');
+
+  bool get avulsa => base == null;
 
   int get qtd => int.tryParse(quantidade.text.trim()) ?? 0;
 
   String get descricao {
     final detalhes = [
-      [base.marca, base.modelo].where((valor) => valor.isNotEmpty).join(' '),
-      base.dimensoes,
+      [marca.text.trim(), modelo.text.trim()].where((valor) => valor.isNotEmpty).join(' '),
+      dimensoes.text.trim(),
     ].where((valor) => valor.isNotEmpty).join(', ');
-    return '${base.tipo.rotulo}${detalhes.isEmpty ? '' : ' ($detalhes)'}';
+    return '${tipo.rotulo}${detalhes.isEmpty ? '' : ' ($detalhes)'}';
   }
 
-  void dispose() => quantidade.dispose();
+  void dispose() {
+    quantidade.dispose();
+    marca.dispose();
+    modelo.dispose();
+    dimensoes.dispose();
+  }
 }
 
 class _EditorFiltrosSalaState extends State<_EditorFiltrosSala> {
   final List<_LinhaFiltroSala> _linhas = [];
 
-  String _chave(FiltroModel filtro) => [
+  static String _chave(FiltroModel filtro) => [
         filtro.tipo.name,
         filtro.marca.trim().toLowerCase(),
         filtro.modelo.trim().toLowerCase(),
@@ -2329,20 +2385,36 @@ class _EditorFiltrosSalaState extends State<_EditorFiltrosSala> {
     }
 
     final usados = <String, int>{};
-    for (final sala in widget.salasExistentes.where((sala) => sala.handlingUnitId == widget.maquina.id)) {
+    for (final sala in widget.salasExistentes
+        .where((sala) => sala.handlingUnitId == widget.maquina.id && sala.id != widget.salaEmEdicaoId)) {
       for (final filtro in sala.filtros) {
         final chave = _chave(filtro);
         usados[chave] = (usados[chave] ?? 0) + filtro.quantidade;
       }
     }
 
+    final iniciais = <String, int>{};
+    final avulsosIniciais = <FiltroModel>[];
+    for (final filtro in widget.filtrosIniciais) {
+      final chave = _chave(filtro);
+      if (prototipos.containsKey(chave)) {
+        iniciais[chave] = (iniciais[chave] ?? 0) + filtro.quantidade;
+      } else {
+        avulsosIniciais.add(filtro);
+      }
+    }
+
     for (final entrada in totais.entries) {
       _linhas.add(
-        _LinhaFiltroSala(
+        _LinhaFiltroSala.daMaquina(
           base: prototipos[entrada.key]!,
-          maxQuantidade: (entrada.value - (usados[entrada.key] ?? 0)).clamp(0, entrada.value),
+          livresNaMaquina: (entrada.value - (usados[entrada.key] ?? 0)).clamp(0, entrada.value),
+          quantidadeInicial: iniciais[entrada.key] ?? 0,
         ),
       );
+    }
+    for (final filtro in avulsosIniciais) {
+      _linhas.add(_LinhaFiltroSala.avulsa(inicial: filtro));
     }
     _sincronizar();
   }
@@ -2353,26 +2425,28 @@ class _EditorFiltrosSalaState extends State<_EditorFiltrosSala> {
       ..addAll(
         _linhas.where((linha) => linha.qtd > 0).map(
               (linha) => FiltroModel(
-                id: linha.base.id,
-                tipo: linha.base.tipo,
+                id: linha.base?.id ?? '',
+                tipo: linha.tipo,
                 quantidade: linha.qtd,
                 localizacao: LocalizacaoFiltro.terminal,
-                marca: linha.base.marca,
-                modelo: linha.base.modelo,
-                dimensoes: linha.base.dimensoes,
+                marca: linha.marca.text.trim(),
+                modelo: linha.modelo.text.trim(),
+                dimensoes: linha.dimensoes.text.trim(),
               ),
             ),
       );
   }
 
-  void _alterarQuantidade(_LinhaFiltroSala linha, String texto) {
-    final valor = int.tryParse(texto.trim()) ?? 0;
-    if (valor > linha.maxQuantidade) {
-      linha.quantidade.text = linha.maxQuantidade.toString();
-      linha.quantidade.selection = TextSelection.collapsed(offset: linha.quantidade.text.length);
-    }
-    setState(_sincronizar);
-  }
+  void _adicionarFiltroAvulso() => setState(() {
+        _linhas.add(_LinhaFiltroSala.avulsa());
+        _sincronizar();
+      });
+
+  void _removerLinha(_LinhaFiltroSala linha) => setState(() {
+        _linhas.remove(linha);
+        linha.dispose();
+        _sincronizar();
+      });
 
   @override
   void dispose() {
@@ -2382,37 +2456,107 @@ class _EditorFiltrosSalaState extends State<_EditorFiltrosSala> {
     super.dispose();
   }
 
+  Widget _campoQuantidade(_LinhaFiltroSala linha) {
+    final acima = !linha.avulsa && linha.qtd > linha.livresNaMaquina;
+    return SizedBox(
+      width: 110,
+      child: TextField(
+        controller: linha.quantidade,
+        keyboardType: TextInputType.number,
+        decoration: InputDecoration(
+          labelText: 'Qtd.',
+          helperText: linha.avulsa ? null : (acima ? 'Acima dos ${linha.livresNaMaquina} livres' : 'Livres: ${linha.livresNaMaquina}'),
+          helperStyle: acima ? const TextStyle(color: Colors.orange) : null,
+          isDense: true,
+        ),
+        onChanged: (_) => setState(_sincronizar),
+      ),
+    );
+  }
+
+  Widget _linhaDaMaquina(_LinhaFiltroSala linha) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(
+          children: [
+            Expanded(child: Text(linha.descricao)),
+            const SizedBox(width: 12),
+            _campoQuantidade(linha),
+          ],
+        ),
+      );
+
+  Widget _linhaAvulsa(_LinhaFiltroSala linha) {
+    Widget texto(TextEditingController controller, String rotulo, double largura, {String? dica}) => SizedBox(
+          width: largura,
+          child: TextField(
+            controller: controller,
+            decoration: InputDecoration(labelText: rotulo, hintText: dica, isDense: true),
+            onChanged: (_) => setState(_sincronizar),
+          ),
+        );
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            SizedBox(
+              width: 160,
+              child: DropdownButtonFormField<TipoFiltro>(
+                isExpanded: true,
+                initialValue: linha.tipo,
+                decoration: const InputDecoration(labelText: 'Tipo', isDense: true),
+                items: TipoFiltro.values
+                    .map((tipo) => DropdownMenuItem(value: tipo, child: Text(tipo.rotulo, overflow: TextOverflow.ellipsis)))
+                    .toList(),
+                onChanged: (tipo) => setState(() {
+                  linha.tipo = tipo ?? linha.tipo;
+                  _sincronizar();
+                }),
+              ),
+            ),
+            texto(linha.marca, 'Marca', 120),
+            texto(linha.modelo, 'Modelo', 120),
+            texto(linha.dimensoes, 'Dimensões (mm)', 140, dica: '610x610x69'),
+            _campoQuantidade(linha),
+            IconButton(
+              tooltip: 'Remover filtro',
+              icon: const Icon(Icons.remove_circle_outline, color: Colors.red),
+              onPressed: () => _removerLinha(linha),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (_linhas.isEmpty) {
-      return const Text('A máquina selecionada não possui filtros cadastrados.');
-    }
+    final daMaquina = _linhas.where((linha) => !linha.avulsa).toList();
+    final avulsas = _linhas.where((linha) => linha.avulsa).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ..._linhas.map(
-          (linha) => Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Row(
-              children: [
-                Expanded(child: Text(linha.descricao)),
-                const SizedBox(width: 12),
-                SizedBox(
-                  width: 86,
-                  child: TextField(
-                    controller: linha.quantidade,
-                    enabled: linha.maxQuantidade > 0,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(labelText: 'Qtd.', helperText: 'Máx. ${linha.maxQuantidade}', isDense: true),
-                    onChanged: (texto) => _alterarQuantidade(linha, texto),
-                  ),
-                ),
-              ],
-            ),
+        if (daMaquina.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text('A máquina selecionada não possui filtros cadastrados.'),
+          ),
+        ...daMaquina.map(_linhaDaMaquina),
+        ...avulsas.map(_linhaAvulsa),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: _adicionarFiltroAvulso,
+            icon: const Icon(Icons.add, size: 16),
+            label: const Text('Adicionar outro filtro'),
           ),
         ),
         const Text(
-          'A quantidade disponível considera somente esta máquina e as salas já cadastradas.',
+          'A quantidade livre na máquina é só uma referência: a sala pode ter mais filtros ou filtros diferentes.',
           style: TextStyle(fontSize: 12, color: Colors.grey),
         ),
       ],
