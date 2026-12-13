@@ -76,7 +76,7 @@ graph TD
   usado uma única vez para importar a planilha `SIVS_PADROES_*.xlsx` — não faz parte do app em si.
 
 ### 4.3 Novo Projeto (`novo_projeto_page.dart`)
-1. Escolhe/cadastra a empresa (`EmpresaModel`, coleção `empresas`, doc ID = domínio). Trocar a empresa
+1. Escolhe/cadastra a empresa (`EmpresaModel`, coleção `empresas`, doc ID = CNPJ só com dígitos; até a 1.3.0 era o domínio). Trocar a empresa
    ou o tipo de projeto no meio do fluxo limpa as ferramentas/leituras já validadas.
 2. Escolhe o tipo de projeto (`_escoposETestes`), que determina a lista de ferramentas exigidas.
 3. Para cada ferramenta exigida: escaneia QR ou digita a TAG (`_processarValidacaoFerramenta` →
@@ -152,10 +152,26 @@ graph TD
   O valor não deve ser salvo no repositório, em `CREDENCIAIS_TESTE.md` ou no código.
 
 ### 4.6 Sincronização offline → nuvem
-- `DatabaseHelper.sincronizarProjetosPendentes()` roda no `main()` (cold start), é disparada novamente
-  (fire-and-forget) ao final de cada `_criarProjetoFinal` bem-sucedido e também pode ser acionada pelo
-  botão manual de sincronização na `HomePage`. O listener de `connectivity_plus` repete a tentativa
-  automaticamente quando a conexão volta, com lock contra execuções concorrentes.
+- **Sempre local primeiro.** Toda gravação de campo (pontos, resultados, ferramentas, paralelismo, histórico,
+  status) vai para o SQLite e marca o projeto como pendente (`sincronizado = 0`, `versaoLocal + 1`). Só a
+  sincronização marca `sincronizado = 1`, e só se `versaoLocal` não mudou durante o envio.
+- Com a persistência offline do Firestore ligada, uma gravação sem internet não dá erro: fica esperando a
+  conexão. Por isso toda espera pela nuvem tem prazo (`DatabaseHelper.limiteNuvem`, 15 s) e a sincronização
+  inicial do `main()` roda em segundo plano.
+- `DatabaseHelper.sincronizarProjetosPendentes()` roda no `main()`, após o login, quando a conexão volta, após
+  cada gravação dos serviços e pelo botão manual da `HomePage`. Pedidos durante um envio em andamento geram mais
+  uma rodada ao final.
+- Envio por diferença (`sincronizacao_projeto.dart`): lê o documento direto do servidor e manda só os campos de
+  campo que mudaram (`ferramentasEscaneadas`, `leiturasOcr`, `pontosLeitura`, `resultadosEnsaios`,
+  `paralelismo`), o histórico novo por `arrayUnion` e o status só se o do aparelho estiver à frente. Projeto que
+  não existe na nuvem vai inteiro. Salas e máquinas nunca são reenviadas (as regras recusam o técnico).
+- Relatório já aprovado na nuvem, ou recusa de permissão com a nuvem em aprovação, encerra a pendência local:
+  a nuvem prevalece.
+- Download (`ProjetoService.sincronizarDominio`): envia as pendências antes, lê do servidor, não sobrescreve
+  projeto com pendência local e apaga do aparelho os projetos já enviados que não existem mais na nuvem.
+- **Limpar Cache e Recarregar** (`limpeza_cache_service.dart`, menu principal): envia pendências; se sobrar alguma
+  ou o servidor não responder, não apaga nada. Senão recria o SQLite e baixa empresas, sistemas, instrumentos,
+  resumos, usuários e projetos. Empresas que existem só no aparelho são mantidas (até a 1.3.0 a nuvem guardava uma empresa por domínio).
 - Após o login, `OfflineAuthorizationService.sincronizarChavesOnline()` atualiza o cache local das
   chaves públicas dos supervisores do mesmo domínio. Antes de marcar um projeto como sincronizado,
   tokens `offline_assinada` encontrados no histórico passam por `validarAutorizacaoOffline`.
@@ -372,7 +388,7 @@ Ajustes da reunião de 2026-10-29 com a cliente.
 | Coleção | Doc ID | Campos | Model |
 |---|---|---|---|
 | `usuarios` | `uid` do Firebase Auth | `nome`, `cpf` (opcional; não é mais pedido no cadastro), `email`, `perfil`, `dominio_empresa` | [usuario_model.dart](lib/usuario_model.dart) |
-| `empresas` | `dominio` (parte do e-mail após `@`) | `cnpj`, `razao_social`, `nome_fantasia`, `dominio`, `projetosModelo`, `projetosFinais` | [empresa_model.dart](lib/empresa_model.dart) |
+| `empresas` | CNPJ só com dígitos (`EmpresaModel.idDocumento`; até a 1.3.0 era o domínio) | `cnpj`, `razao_social`, `nome_fantasia`, `dominio`, `projetosModelo`, `projetosFinais` | [empresa_model.dart](lib/empresa_model.dart) |
 | `instrumentos` | `tag` (maiúscula) | `tipo`, `tag`, `numeroSerie`, `numeroCertificado`, `validade` (`"MM/AAAA"`), `estaValido` (0/1), `dominio_empresa` | [instrumento_model.dart](lib/instrumento_model.dart) |
 | `projetos` | `PRJ-<timestamp ms>` | `id`, `cnpjEmpresa`, `tipoProjeto`, `ferramentasRequeridas`, `ferramentasEscaneadas`, `leiturasOcr`, `dataCriacao`, `operadorResponsavel`, `codigoRelatorio` (atribuído na primeira emissão) | [projeto_model.dart](lib/projeto_model.dart) |
 | `contadores` | `relatorios_<dominio>_<AAAA-MM>` | `ultimo` (último número CCR do mês); escrita só pelas Functions | `functions/index.js` |
@@ -389,7 +405,7 @@ usar essa classe em vez de strings soltas.
 - `usuarios(id PK, nome, cpf, email UNIQUE, senha [sempre NULL desde v4], perfil, dominio_empresa)`
 - `empresas(cnpj PK, razaoSocial, nomeFantasia, dominio_empresa)`
 - `instrumentos(id PK, tipo, tag UNIQUE, numeroSerie, numeroCertificado, validade, estaValido, dominio_empresa)`
-- `projetos(id PK, cnpjEmpresa, tipoProjeto, ferramentasRequeridas[json], ferramentasEscaneadas[json], leiturasOcr[json], dataCriacao, operadorResponsavel, templateUtilizado, sincronizado)`
+- `projetos(id PK, cnpjEmpresa, tipoProjeto, ferramentasRequeridas[json], ferramentasEscaneadas[json], leiturasOcr[json], dataCriacao, operadorResponsavel, templateUtilizado, sincronizado, ..., versaoLocal)`
 
 A senha nunca é mais persistida localmente — autenticação real é 100% Firebase Auth (ver seção 5,
 item sobre o fallback offline).

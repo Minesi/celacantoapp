@@ -43,7 +43,13 @@ class SistemaService {
 
   /// Cria um novo sistema no Firestore e reflete no cache local com o ID gerado.
   Future<SistemaModel> criarSistema(SistemaModel sistema) async {
-    final docRef = await _firestore.collection(FirestoreColecoes.sistemas).add(sistema.toFirestore());
+    // O ID é gerado no aparelho, então a gravação não precisa esperar a nuvem para seguir sem internet.
+    final docRef = _firestore.collection(FirestoreColecoes.sistemas).doc();
+    try {
+      await docRef.set(sistema.toFirestore()).timeout(DatabaseHelper.limiteNuvem);
+    } catch (e) {
+      debugPrint('SistemaService: sistema ${docRef.id} enviado depois (offline?): $e');
+    }
     final sistemaComId = SistemaModel(
       id: docRef.id,
       nome: sistema.nome,

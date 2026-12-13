@@ -42,13 +42,15 @@ void main() async {
     debugPrint('Falha ao inicializar o banco local: $erro\n$stackTrace');
   }
   if (erroBancoLocal == null) {
-    try {
-      await dbHelper.sincronizarProjetosPendentes();
-    } catch (erro, stackTrace) {
-      debugPrint(
-        'Falha na sincronização inicial de projetos: $erro\n$stackTrace',
-      );
-    }
+    // Em segundo plano: sem internet, a abertura do app não fica esperando a nuvem.
+    unawaited(
+      dbHelper.sincronizarProjetosPendentes().then(
+        (_) {},
+        onError: (Object erro, StackTrace stackTrace) {
+          debugPrint('Falha na sincronização inicial de projetos: $erro\n$stackTrace');
+        },
+      ),
+    );
     _observarRetornoDaConectividade(dbHelper);
   }
 

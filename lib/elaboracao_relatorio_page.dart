@@ -207,7 +207,11 @@ class _ElaboracaoRelatorioPageState extends State<ElaboracaoRelatorioPage> {
     Navigator.of(context).pop();
 
     try {
-      await _firestore.collection(FirestoreColecoes.empresas).doc(novaEmpresa.dominio).set(novaEmpresa.toFirestore());
+      await _firestore
+          .collection(FirestoreColecoes.empresas)
+          .doc(novaEmpresa.idDocumento)
+          .set(novaEmpresa.toFirestore())
+          .timeout(DatabaseHelper.limiteNuvem);
     } catch (e) {
       debugPrint('Guardado offline no Firestore/Falha ao enviar: $e');
     }

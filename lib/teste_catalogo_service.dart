@@ -48,7 +48,8 @@ class TesteCatalogoService {
       await _firestore
           .collection(FirestoreColecoes.testesCatalogo)
           .doc(atualizado.id)
-          .set(atualizado.toFirestore(), SetOptions(merge: true));
+          .set(atualizado.toFirestore(), SetOptions(merge: true))
+          .timeout(DatabaseHelper.limiteNuvem);
     } catch (e) {
       debugPrint('TesteCatalogoService: teste ${atualizado.id} salvo apenas localmente: $e');
     }

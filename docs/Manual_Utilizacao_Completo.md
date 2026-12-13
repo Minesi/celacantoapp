@@ -47,6 +47,7 @@ não usa aparecem apagados, com um cadeado, e mostram o motivo ao toque.
 | Cadastrar Novo Usuário | | | ✔ | ✔ |
 | Editar Banco de dados e Diagnóstico | | | | ✔ |
 | Perfil (senha) | ✔ | ✔ | ✔ | ✔ |
+| Limpar Cache e Recarregar | ✔ | ✔ | ✔ | ✔ |
 
 **Liberações:** o técnico precisa de autorização do supervisor/admin para usar ferramenta vencida, encerrar
 um ensaio incompleto ou finalizar com testes pendentes. O supervisor e o admin fazem isso eles mesmos, só
@@ -343,6 +344,18 @@ Também há a opção de **excluir a própria conta**; projetos e relatórios j�
 - A faixa no topo do menu mostra quantos projetos ainda não subiram.
 - Aprovação, geração e envio do relatório **precisam de internet**.
 
+### Limpar Cache e Recarregar
+
+Use quando o aparelho mostra projetos ou cadastros que já foram retirados do banco, ou dados desatualizados.
+No menu principal, toque em **Limpar Cache e Recarregar** e confirme. O app:
+
+1. envia o que estiver pendente no aparelho;
+2. confere a conexão com o servidor;
+3. apaga os dados guardados no aparelho e baixa tudo de novo, já atualizado.
+
+É preciso estar com internet. Se algum dado de campo não puder ser enviado, ou se não houver conexão,
+**nada é apagado** e o app avisa o motivo. Ensaios em andamento (rascunhos ainda não concluídos) são mantidos.
+
 ---
 
 ## 13. Tablet e celular
@@ -367,6 +380,7 @@ As telas se reorganizam conforme o tamanho:
 | "Ferramenta não encontrada" | Confira a TAG; peça ao supervisor para cadastrá-la em Gestão de Ferramentas. |
 | "A TAG pertence a outro tipo" | A TAG é de outra ferramenta; use a do tipo pedido. |
 | O projeto não aparece em Utilização | Só aparecem projetos **prontos para campo**; confira os filtros e sincronize. |
+| Aparecem projetos que já foram retirados do banco | Use **Limpar Cache e Recarregar** no menu principal, com internet. |
 | Não aparece o botão de baixar/enviar | O relatório ainda não tem as duas aprovações (elaborador e supervisor). |
 | "Código inválido ou expirado" | Peça um código novo ao supervisor; o código muda a cada 30 segundos. |
 | O e-mail com o relatório não chegou | Veja a caixa de spam; use **Enviar e-mail** de novo pelo ícone de download. |

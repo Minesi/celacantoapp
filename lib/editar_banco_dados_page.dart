@@ -169,8 +169,9 @@ class _EditarBancoDadosPageState extends State<EditarBancoDadosPage> {
       // toFirestoreParcial() nunca inclui projetosModelo/projetosFinais, então o merge não os apaga
       await _firestore
           .collection(FirestoreColecoes.empresas)
-          .doc(empresaEditada.dominio)
-          .set(empresaEditada.toFirestoreParcial(), SetOptions(merge: true));
+          .doc(empresaEditada.idDocumento)
+          .set(empresaEditada.toFirestoreParcial(), SetOptions(merge: true))
+          .timeout(DatabaseHelper.limiteNuvem);
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
