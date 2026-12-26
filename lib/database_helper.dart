@@ -21,8 +21,10 @@ class DatabaseHelper implements ExecucaoDatabase {
   static const Duration limiteNuvem = Duration(seconds: 15);
 
   /// Nome do arquivo do banco local; os testes usam outro para não disputar o arquivo com outros testes.
+  static const String nomePadraoDoArquivo = 'celacanto_local_database.db';
+
   @visibleForTesting
-  static String nomeDoArquivo = 'celacanto_local_database.db';
+  static String nomeDoArquivo = nomePadraoDoArquivo;
 
   factory DatabaseHelper() => _instance;
   DatabaseHelper._internal();

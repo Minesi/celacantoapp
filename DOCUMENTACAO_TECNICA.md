@@ -354,6 +354,27 @@ Ajustes da reunião de 2026-10-29 com a cliente.
 - Para editar um modelo: mantenha cada tag inteira dentro de um único trecho de texto do Word e rode
   `npm test` em `functions/` (os testes renderizam os modelos e falham com tag sem dado).
 
+### 4.9 Atualização automática no Windows (desde 1.3.2)
+- No celular quem atualiza é a Play Store. No Windows, ao abrir, o app (só no build de release) lê
+  `https://ocrion-eda2a.web.app/atualizacoes/windows/versao.json` (`AtualizacaoWindowsService`). Se a versão
+  publicada for mais nova (versão e depois build), baixa o instalador, confere o SHA-256 do manifesto, roda o
+  instalador com `/VERYSILENT /CLOSEAPPLICATIONS` e fecha; o instalador reabre o app no fim
+  (`skipifnotsilent` no `.iss`). Sem internet ou com falha, o app segue e tenta na próxima abertura.
+- O instalador é por usuário (`PrivilegesRequired=lowest`, em `%LOCALAPPDATA%\Programs\Celacanto Relatorios`):
+  instala e atualiza sem pedir permissão de administrador. Até a 1.3.1 era por máquina, em Program Files; na
+  primeira instalação manual da 1.3.2 o instalador acha a versão antiga (chave de desinstalação em HKLM) e a
+  remove, pedindo a permissão do Windows uma última vez (se recusada, a nova instala do mesmo jeito).
+- **Publicar uma versão:** subir `version` no `pubspec.yaml` e rodar
+  `powershell -ExecutionPolicy Bypass -File scripts/publicar_windows.ps1 -Notas "o que mudou"`. O script gera o
+  build e o instalador, copia para `hosting/atualizacoes/windows/` (o `.exe` não vai para o Git), escreve o
+  `versao.json` e faz `firebase deploy --only hosting`. `-SemPublicar` gera tudo sem enviar.
+- **Banco local no computador:** antes ficava em `<pasta de onde o app abriu>\.dart_tool\sqflite_common_ffi\databases`
+  (no app instalado, a pasta do programa). Desde 1.3.2 fica na pasta de dados do usuário
+  (`getApplicationSupportDirectory()\databases`); na primeira abertura o banco antigo é copiado para lá
+  (`PastaBancoDesktop.migrar`; procura na pasta de onde o app abriu, em `Program Files\Celacanto Relatorios` e no
+  `VirtualStore` correspondente; o original fica como cópia de segurança).
+- Instalações anteriores à 1.3.2 não têm o verificador: recebem a 1.3.2 pelo instalador manual uma vez.
+
 ## 5. Pontos de atenção
 
 > Itens de estilo/lint (imports não usados, duplicação de lógica, `BuildContext` após `await`, senhas
