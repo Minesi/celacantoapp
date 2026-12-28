@@ -240,7 +240,7 @@ confirme em **Aprovar definitivamente**. **Atenção:** depois disso os dados n�
 
 ![Aprovação do supervisor](manual_imagens/utilizacao/20_aprovacao_supervisor.png)
 
-Informe a **conclusão da qualificação** (**Cumpre** / **Não cumpre**), comentários se quiser, e toque em
+Informe a **conclusão da qualificação** (**Cumpre** / **Não cumpre**; no Nitrogênio também **Informativo**, sozinho ou junto de uma das duas), comentários se quiser, e toque em
 **Emitir relatório**. O app gera o documento Word no modelo do cliente e recebe o número no padrão
 `CCR-<MÊS><AA>-<NNN>` (ex.: CCR-DEZ26-001).
 
