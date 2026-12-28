@@ -120,6 +120,19 @@ void main() {
     expect(emitido.blocos.whereType<BlocoImagem>().map((b) => b.legenda), contains('Paralelismo do fluxo de ar'));
   });
 
+  test('conclusão Informativo é impressa e sobrevive à gravação no histórico', () {
+    final gravada = const ConclusaoQualificacao(cumpre: null, informativo: true, comentarios: 'Ok').toMap();
+    expect(gravada, {'cumpre': null, 'informativo': true, 'comentarios': 'Ok'});
+    final texto = textoCompleto(montar(conclusao: ConclusaoQualificacao.fromMap(gravada)));
+    expect(texto, contains('(X) Informativo'));
+    expect(texto, contains('INFORMATIVO'));
+    final ambos = textoCompleto(montar(conclusao: ConclusaoQualificacao.fromMap({...gravada, 'cumpre': true})));
+    expect(ambos, contains('(X) Sim  ( ) Não  (X) Informativo'));
+    expect(ambos, contains('CUMPRE / INFORMATIVO'));
+    expect(ConclusaoQualificacao.fromMap({'cumpre': false})!.cumpre, isFalse);
+    expect(ConclusaoQualificacao.fromMap({'comentarios': 'x'}), isNull);
+  });
+
   test('sem testes selecionados', () {
     final doc = montar(ensaios: const []);
     expect(textoCompleto(doc), contains('Nenhum teste selecionado.'));

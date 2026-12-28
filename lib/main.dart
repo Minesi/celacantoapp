@@ -5,18 +5,26 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 // Importa o openDatabase global
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'firebase_options.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'app_theme.dart';
+import 'atualizacao_windows_dialog.dart';
+import 'atualizacao_windows_service.dart';
 import 'auth_service.dart';
 import 'database_helper.dart';
 import 'database_recovery_page.dart';
 import 'home_page.dart';
 import 'offline_authorization_service.dart';
+import 'pasta_banco_desktop.dart';
 
 final AuthService _authService = AuthService();
+
+/// Navegador do app: a atualização do Windows abre o diálogo de progresso por ele.
+final GlobalKey<NavigatorState> navegadorRaiz = GlobalKey<NavigatorState>();
 
 void main() async {
   // CRUCIAL: Garante que os canais de plataforma nativos estejam vinculados ao motor C++
@@ -31,6 +39,7 @@ void main() async {
   if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
+    await _usarPastaDeDadosDoUsuario();
   }
 
   final dbHelper = DatabaseHelper();
@@ -55,6 +64,29 @@ void main() async {
   }
 
   runApp(MyApp(erroBancoLocal: erroBancoLocal));
+  if (AtualizacaoWindowsService.suportado) unawaited(verificarAtualizacaoAoAbrir(navegadorRaiz));
+}
+
+/// Banco do computador na pasta de dados do usuário (ver lib/pasta_banco_desktop.dart). Se algo falhar,
+/// o app segue com a pasta antiga para não deixar o usuário sem os dados.
+Future<void> _usarPastaDeDadosDoUsuario() async {
+  try {
+    final pasta = p.join((await getApplicationSupportDirectory()).path, 'databases');
+    for (final antiga in PastaBancoDesktop.pastasAntigas()) {
+      final copiou = await PastaBancoDesktop.migrar(
+        pastaAntiga: antiga,
+        pastaNova: pasta,
+        nomeDoArquivo: DatabaseHelper.nomePadraoDoArquivo,
+      );
+      if (copiou) {
+        debugPrint('Banco local copiado de $antiga para $pasta');
+        break;
+      }
+    }
+    await databaseFactory.setDatabasesPath(pasta);
+  } catch (erro) {
+    debugPrint('Banco local mantido na pasta antiga: $erro');
+  }
 }
 
 void _observarRetornoDaConectividade(DatabaseHelper dbHelper) {
@@ -99,6 +131,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: navegadorRaiz,
       debugShowCheckedModeBanner: false,
       title: 'Ocrion Relatórios',
       theme: AppTheme.claro,

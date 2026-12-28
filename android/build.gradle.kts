@@ -22,6 +22,10 @@ subprojects {
                     targetCompatibility = JavaVersion.VERSION_17
                 }
             }
+            // O Java dos plugins é forçado para 17 acima; o Kotlin precisa do mesmo alvo.
+            project.tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile::class.java).configureEach {
+                compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+            }
         }
     }
 }

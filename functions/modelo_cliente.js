@@ -402,15 +402,17 @@ function placeholdersDasAnalises({ pontosLeitura = [], resultadosEnsaios = [], s
       && celula.parametro.chave === analises.CHAVE_FUNGOS) || {}).valor;
     const linhas = [];
     pontosDaSala.forEach((ponto, indicePonto) => {
-      for (const parametro of parametros) {
+      for (const doCatalogo of parametros) {
+        let parametro = doCatalogo;
         let valor;
         if (parametro === ie) {
           if (ponto.externo) continue;
           const relacao = externo < 0 ? null : analises.relacaoIE(fungosDe(indicePonto), fungosDe(externo));
           valor = relacao === null ? "" : relacao.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         } else {
-          const celula = celulas.find((item) => item.indicePonto === indicePonto && item.parametro.chave === parametro.chave);
+          const celula = celulas.find((item) => item.indicePonto === indicePonto && item.parametro.chave === doCatalogo.chave);
           if (!celula) continue;
+          parametro = celula.parametro;
           valor = celula.valor;
         }
         const ok = analises.conformeDoParametro(parametro, valor);

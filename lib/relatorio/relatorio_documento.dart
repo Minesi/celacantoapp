@@ -76,9 +76,30 @@ class AssinaturaRelatorio {
 }
 
 class ConclusaoQualificacao {
-  final bool cumpre;
+  final bool? cumpre; // null só quando [informativo] foi marcado sozinho
+  final bool informativo; // Nitrogênio: vale sozinho ou junto de Cumpre/Não cumpre
   final String comentarios;
-  const ConclusaoQualificacao({required this.cumpre, this.comentarios = ''});
+  const ConclusaoQualificacao({required this.cumpre, this.informativo = false, this.comentarios = ''})
+      : assert(cumpre != null || informativo);
+
+  /// Conclusão gravada no histórico da aprovação; null se incompleta.
+  static ConclusaoQualificacao? fromMap(Object? mapa) {
+    if (mapa is! Map) return null;
+    final cumpre = mapa['cumpre'] is bool ? mapa['cumpre'] as bool : null;
+    final informativo = mapa['informativo'] == true;
+    if (cumpre == null && !informativo) return null;
+    return ConclusaoQualificacao(
+      cumpre: cumpre,
+      informativo: informativo,
+      comentarios: mapa['comentarios']?.toString() ?? '',
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'cumpre': cumpre,
+        if (informativo) 'informativo': true,
+        'comentarios': comentarios,
+      };
 }
 
 class DadosRelatorio {
@@ -497,7 +518,9 @@ class RelatorioDocumentoBuilder {
   void _conclusao() {
     _secaoTitulo(SecaoModelo.conclusaoQualificacao.titulo);
     final conclusao = dados.conclusao;
-    String marcar(bool? sim) => sim == null ? '( ) Sim  ( ) Não' : (sim ? '(X) Sim  ( ) Não' : '( ) Sim  (X) Não');
+    final informativo = conclusao?.informativo ?? false;
+    String marcar(bool? sim) =>
+        '(${sim == true ? 'X' : ' '}) Sim  (${sim == false ? 'X' : ' '}) Não${informativo ? '  (X) Informativo' : ''}';
     _blocos
       ..add(const BlocoParagrafo(TextosModeloRelatorio.conclusaoObjetivo, rotulo: 'Objetivo:'))
       ..add(const BlocoParagrafo(TextosModeloRelatorio.conclusaoMetodologia, rotulo: 'Metodologia:'))
@@ -511,7 +534,12 @@ class RelatorioDocumentoBuilder {
         rotulo: 'Comentários:',
       ))
       ..add(BlocoParagrafo(
-        conclusao == null ? 'A definir na emissão.' : (conclusao.cumpre ? 'CUMPRE' : 'NÃO CUMPRE'),
+        conclusao == null
+            ? 'A definir na emissão.'
+            : [
+                if (conclusao.cumpre != null) conclusao.cumpre! ? 'CUMPRE' : 'NÃO CUMPRE',
+                if (informativo) 'INFORMATIVO',
+              ].join(' / '),
         rotulo: 'Conclusão geral da qualificação de Desempenho:',
       ));
   }

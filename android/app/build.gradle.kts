@@ -48,7 +48,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "br.com.ocrion.app"
+        applicationId = "br.com.ocrion.relatorios"
         
         minSdk = flutter.minSdkVersion
         targetSdk = 36

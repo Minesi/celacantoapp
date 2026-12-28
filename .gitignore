@@ -56,3 +56,6 @@ CREDENCIAIS_TESTE.md
 
 # Local meeting recording
 /docs/meeting.m4a
+
+# Instaladores do Windows publicados pelo scripts/publicar_windows.ps1 (vão só para o Firebase Hosting)
+/hosting/atualizacoes/windows/*.exe

@@ -7,7 +7,8 @@ const CHAVE_FUNGOS = "fungos";
 
 const p = (chave, nome, extra = {}) => Object.freeze({
   chave, nome, unidade: "", minimo: "", maximo: "", maximoEstrito: false, qualitativo: false, esperado: "",
-  informativo: false, calculado: false, noPontoExterno: false, ...extra,
+  informativo: false, calculado: false, noPontoExterno: false,
+  referenciaNoExterno: false, naoAplicavel: false, ...extra,
 });
 
 // Parâmetros de cada ensaio, na ordem do relatório do cliente, com o critério padrão.
@@ -40,7 +41,7 @@ const PARAMETROS_PADRAO = Object.freeze({
   ],
   // Ar Climatizado (CCR-NOV26-057): ABNT NBR 17037:2023.
   microbiologiaAr: [
-    p(CHAVE_FUNGOS, "Fungos", { unidade: "UFC/m³", maximo: "750", noPontoExterno: true }),
+    p(CHAVE_FUNGOS, "Fungos", { unidade: "UFC/m³", maximo: "750", noPontoExterno: true, referenciaNoExterno: true }),
     p(CHAVE_RELACAO_IE, "Relação Interno/Externo (I/E)", { maximo: "1,5", maximoEstrito: true, calculado: true }),
     p("bacterias", "Bactérias Mesófilas", { unidade: "UFC/m³", maximo: "500" }),
     p("fungosPatogenicos", "Fungos Patogênicos e Toxigênicos", { qualitativo: true, informativo: true }),
@@ -102,12 +103,16 @@ function parametrosDoEnsaio(sala, tipo) {
   });
 }
 
+// Parâmetro como avaliado no ponto: no externo, o de referência da I/E fica sem critério ("N/A").
+const parametroNoPonto = (parametro, ponto) => (
+  ponto.externo && parametro.referenciaNoExterno ? { ...parametro, naoAplicavel: true } : parametro);
+
 // Valores digitados em campo, ponto a ponto (o ponto externo só mede os parâmetros marcados para ele).
 function celulasDoEnsaio(sala, tipo) {
   const parametros = parametrosDoEnsaio(sala, tipo).filter((parametro) => !parametro.calculado);
   return pontosDeAmostragem(sala).flatMap((ponto, indicePonto) => parametros
     .filter((parametro) => !ponto.externo || parametro.noPontoExterno)
-    .map((parametro) => ({ indicePonto, ponto, parametro })));
+    .map((parametro) => ({ indicePonto, ponto, parametro: parametroNoPonto(parametro, ponto) })));
 }
 
 const rotuloDoParametro = (parametro) => (parametro.unidade ? `${parametro.nome} (${parametro.unidade})` : parametro.nome);
@@ -121,10 +126,11 @@ function numeroDaAnalise(valor) {
   return achado ? Number(achado[0].replace(",", ".")) : null;
 }
 
-const semCriterio = (parametro) => parametro.informativo
+const semCriterio = (parametro) => parametro.naoAplicavel || parametro.informativo
   || (parametro.qualitativo ? !parametro.esperado : !parametro.minimo && !parametro.maximo);
 
 function textoDoCriterio(parametro) {
+  if (parametro.naoAplicavel) return "N/A";
   if (semCriterio(parametro)) return "Informativo";
   if (parametro.qualitativo) return parametro.esperado;
   const sufixo = parametro.unidade ? ` ${parametro.unidade}` : "";
@@ -147,11 +153,14 @@ function conformeDoParametro(parametro, valor) {
   return true;
 }
 
-// Fungos do ponto ÷ fungos do ponto externo; null sem os dois valores ou com externo zero.
+// Fungos do ponto ÷ fungos do ponto externo, cortado em duas casas como no relatório da cliente
+// (14 ÷ 32 = 0,43); null sem os dois valores ou com externo zero.
 function relacaoIE(fungosPonto, fungosExterno) {
   const interno = numeroDaAnalise(fungosPonto);
   const externo = numeroDaAnalise(fungosExterno);
-  return interno === null || externo === null || externo === 0 ? null : interno / externo;
+  return interno === null || externo === null || externo === 0
+    ? null
+    : Math.floor((interno / externo) * 100 + 1e-9) / 100;
 }
 
 module.exports = {

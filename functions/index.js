@@ -1154,6 +1154,7 @@ function aplicarPlaceholdersDeEnsaios(dados, projeto, contexto) {
 
   dados["SUPERVISORS"] = conclusao && conclusao.cumpre === true ? "X" : "";
   dados["SUPERVISORN"] = conclusao && conclusao.cumpre === false ? "X" : "";
+  dados["SUPERVISORI"] = conclusao && conclusao.informativo ? "X" : ""; // só no modelo do Nitrogênio
   dados["COMENT ELABORADOR"] = conclusao ? conclusao.comentarios || "" : "";
 }
 

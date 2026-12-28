@@ -20,6 +20,8 @@ class ParametroAnalise {
   final bool informativo;
   final bool calculado; // Relação I/E: calculada, não digitada em campo
   final bool noPontoExterno; // também medido no ponto externo de referência (Ar Climatizado)
+  final bool referenciaNoExterno; // no ponto externo é só referência da I/E: critério "N/A", sem julgamento
+  final bool naoAplicavel; // este ponto não tem critério para o parâmetro ("N/A")
 
   const ParametroAnalise({
     required this.chave,
@@ -33,10 +35,16 @@ class ParametroAnalise {
     this.informativo = false,
     this.calculado = false,
     this.noPontoExterno = false,
+    this.referenciaNoExterno = false,
+    this.naoAplicavel = false,
   });
 
+  /// Parâmetro como avaliado em [ponto]: no externo, o de referência fica sem critério.
+  ParametroAnalise noPonto(PontoAmostragem ponto) =>
+      ponto.externo && referenciaNoExterno ? comConfiguracao(const {}, naoAplicavel: true) : this;
+
   /// Critério escolhido na elaboração sobre o padrão do catálogo.
-  ParametroAnalise comConfiguracao(Map<String, dynamic> config) => ParametroAnalise(
+  ParametroAnalise comConfiguracao(Map<String, dynamic> config, {bool naoAplicavel = false}) => ParametroAnalise(
         chave: chave,
         nome: nome,
         unidade: unidade,
@@ -48,6 +56,8 @@ class ParametroAnalise {
         informativo: config['informativo'] is bool ? config['informativo'] as bool : informativo,
         calculado: calculado,
         noPontoExterno: noPontoExterno,
+        referenciaNoExterno: referenciaNoExterno,
+        naoAplicavel: naoAplicavel,
       );
 
   Map<String, dynamic> toConfiguracao() => {
@@ -56,12 +66,14 @@ class ParametroAnalise {
         'informativo': informativo,
       };
 
-  bool get semCriterio => informativo || (qualitativo ? esperado.isEmpty : minimo.isEmpty && maximo.isEmpty);
+  bool get semCriterio =>
+      naoAplicavel || informativo || (qualitativo ? esperado.isEmpty : minimo.isEmpty && maximo.isEmpty);
 
   String get rotulo => unidade.isEmpty ? nome : '$nome ($unidade)';
 
   /// Critério impresso: "Informativo", "Ausente", "19,5 a 23,5 %", "≤ 0,1 mg/m³", "< 1,5".
   String get textoCriterio {
+    if (naoAplicavel) return 'N/A';
     if (semCriterio) return 'Informativo';
     if (qualitativo) return esperado;
     final sufixo = unidade.isEmpty ? '' : ' $unidade';
@@ -123,7 +135,7 @@ class RegrasAnalises {
   static const String chaveFungos = 'fungos';
 
   static const ParametroAnalise _fungosClimatizado = ParametroAnalise(
-      chave: chaveFungos, nome: 'Fungos', unidade: 'UFC/m³', maximo: '750', noPontoExterno: true);
+      chave: chaveFungos, nome: 'Fungos', unidade: 'UFC/m³', maximo: '750', noPontoExterno: true, referenciaNoExterno: true);
 
   /// Parâmetros de cada ensaio, na ordem do relatório do cliente, com o critério padrão.
   static const Map<TipoEnsaio, List<ParametroAnalise>> padroes = {
@@ -221,7 +233,7 @@ class RegrasAnalises {
       for (final (indice, ponto) in pontos(sala).indexed)
         for (final parametro in params)
           if (!ponto.externo || parametro.noPontoExterno)
-            CelulaAnalise(indicePonto: indice, ponto: ponto, parametro: parametro),
+            CelulaAnalise(indicePonto: indice, ponto: ponto, parametro: parametro.noPonto(ponto)),
     ];
   }
 
@@ -233,12 +245,13 @@ class RegrasAnalises {
     return achado == null ? null : double.tryParse(achado.group(0)!.replaceAll(',', '.'));
   }
 
-  /// Fungos do ponto ÷ fungos do ponto externo; null sem os dois valores ou com externo zero.
+  /// Fungos do ponto ÷ fungos do ponto externo, cortado em duas casas como no relatório da cliente
+  /// (14 ÷ 32 = 0,43); null sem os dois valores ou com externo zero.
   static double? relacaoIE(String? fungosPonto, String? fungosExterno) {
     final interno = numero(fungosPonto);
     final externo = numero(fungosExterno);
     if (interno == null || externo == null || externo == 0) return null;
-    return interno / externo;
+    return (interno / externo * 100 + 1e-9).floorToDouble() / 100;
   }
 
   /// Relação I/E de cada ponto interno (índice do ponto → valor), a partir dos valores de campo.
