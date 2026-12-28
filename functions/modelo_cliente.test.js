@@ -1060,10 +1060,10 @@ test("Ar Climatizado calcula a Relação I/E com o ponto externo e avalia cada a
     ["0,56", "< 1,5", "Conforme"], ["1,03", "< 1,5", "Conforme"],
   ]);
   const externo = dados.linhas_MICROBIOLOGIA.filter((linha) => linha.grupo === 2);
-  assert.deepEqual(externo.map((linha) => linha.parametro), ["Fungos"]);
+  assert.deepEqual(externo.map((linha) => [linha.parametro, linha.criterio, linha.conformidade]), [["Fungos", "N/A", "Informativo"]]);
   assert.equal(dados.linhas_CONFORTO[4].conformidade, "Não conforme");
   assert.deepEqual(dados.conclusaoPontos.map((p) => [p.amostra, p.avaliacao]), [
-    ["16305-1", "Aprovado"], ["16305-12", "Reprovado"], ["16306-17", "Aprovado"],
+    ["16305-1", "Aprovado"], ["16305-12", "Reprovado"], ["16306-17", "Informativo"],
   ]);
   const { texto } = renderizarModeloCompleto("ar_climatizado.docx", {
     ...dados,
@@ -1075,6 +1075,27 @@ test("Ar Climatizado calcula a Relação I/E com o ponto externo e avalia cada a
   assert.match(texto, /Externo \(referência\)/);
   assert.match(texto, /16305-12Sala de OperaçõesReprovado/);
   assert.doesNotMatch(texto, /\{[#/]?[a-zA-Z_]+\}/);
+});
+
+test("ponto externo com fungos acima de 750 não reprova e a I/E é cortada em duas casas", () => {
+  const salas = [SISTEMA_DE_ANALISE([{ ponto: "Sala", amostra: "1" }, { ponto: "Portaria", amostra: "2", externo: true }])];
+  const linhasPara = (fungos, externo) => placeholdersDeResultados({ salas, pontosLeitura: [
+    ...[fungos, "9", "Ausente", externo].map((valor, i) => ({ ensaioTipo: "microbiologiaAr", numeroPonto: i + 1, valor05um: valor, salaId: "S1" })),
+    ...["500", "482"].map((valor, i) => ({ ensaioTipo: "dioxidoCarbono", numeroPonto: i + 1, valor05um: valor, salaId: "S1" })),
+  ] });
+  const alto = linhasPara("18", "900");
+  assert.deepEqual(alto.conclusaoPontos.map((p) => p.avaliacao), ["Aprovado", "Aprovado"]);
+  const relacao = (dados) => dados.linhas_MICROBIOLOGIA.filter((l) => l.parametro.startsWith("Relação")).map((l) => [l.resultado, l.conformidade])[0];
+  assert.deepEqual(relacao(linhasPara("14", "32")), ["0,43", "Conforme"]);
+  assert.deepEqual(relacao(linhasPara("748", "500")), ["1,49", "Conforme"]);
+  assert.deepEqual(relacao(linhasPara("750", "500")), ["1,50", "Não conforme"]);
+});
+
+test("conclusão do Nitrogênio tem a opção Informativo", () => {
+  const { texto } = renderizarModeloCompleto("nitrogenio.docx", {
+    ...placeholdersDeResultados({}), ...condicoesDoModelo("nitrogenio", {}), SUPERVISORS: "", SUPERVISORN: "", SUPERVISORI: "X",
+  });
+  assert.equal((texto.match(/\(\s*X\s*\) Informativo/g) || []).length, 3);
 });
 
 test("parâmetros e critérios escolhidos na elaboração mudam as linhas e a conformidade do Ar Comprimido", () => {

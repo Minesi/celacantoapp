@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'app_theme.dart';
 import 'auth_service.dart';
 import 'calculo_resultado_ensaio.dart';
+import 'conclusao_qualificacao_dialog.dart';
 import 'database_helper.dart';
 import 'empresa_service.dart';
 import 'ensaio_model.dart';
@@ -398,53 +399,6 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
     return mudou;
   }
 
-  Future<ConclusaoQualificacao?> _perguntarConclusao() async {
-    bool? cumpre;
-    final comentariosController = TextEditingController();
-    return showDialog<ConclusaoQualificacao>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Conclusão da qualificação'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('O sistema está qualificado em seu desempenho?'),
-              RadioGroup<bool>(
-                groupValue: cumpre,
-                onChanged: (v) => setDialogState(() => cumpre = v),
-                child: const Column(
-                  children: [
-                    RadioListTile<bool>(value: true, title: Text('Cumpre')),
-                    RadioListTile<bool>(value: false, title: Text('Não cumpre')),
-                  ],
-                ),
-              ),
-              TextField(
-                controller: comentariosController,
-                minLines: 2,
-                maxLines: 4,
-                decoration: const InputDecoration(labelText: 'Comentários (opcional)'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancelar')),
-            ElevatedButton(
-              onPressed: cumpre == null
-                  ? null
-                  : () => Navigator.of(ctx).pop(
-                        ConclusaoQualificacao(cumpre: cumpre!, comentarios: comentariosController.text.trim()),
-                      ),
-              child: const Text('Emitir relatório'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Future<bool> _confirmarAprovacaoIrreversivel() async {
     return await showDialog<bool>(
           context: context,
@@ -565,15 +519,23 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
     final pontosOriginais = resultado.pontosOriginais;
     final revisao = resultado.revisao;
     if (!await _confirmarAprovacaoIrreversivel() || !mounted) return;
-    final conclusao = await _perguntarConclusao();
+    final conclusao = await perguntarConclusaoQualificacao(
+      context,
+      comInformativo: projetoBruto['tipoProjeto']?.toString() == EnsaioModel.tipoNitrogenio,
+    );
     if (conclusao == null) return;
+    // Observações da revisão entram antes dos comentários da conclusão.
     final comentarios = [
       if (revisao.observacoes.isNotEmpty) 'Observações da revisão:\n${revisao.observacoes}',
       if (conclusao.comentarios.isNotEmpty) conclusao.comentarios,
     ].join('\n\n');
     await _aprovarEGerarRelatorio(
       projetoBruto,
-      ConclusaoQualificacao(cumpre: conclusao.cumpre, comentarios: comentarios),
+      ConclusaoQualificacao(
+        cumpre: conclusao.cumpre,
+        informativo: conclusao.informativo,
+        comentarios: comentarios,
+      ),
       pontosOriginais: pontosOriginais,
       pontosRevisados: revisao.pontosPorChave,
       observacoesRevisao: revisao.observacoes,
@@ -610,10 +572,7 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
           valorAntigo: 'aprovado_elaborador',
           valorNovo: 'aprovado',
           detalhes: {
-            'conclusao': {
-              'cumpre': conclusao.cumpre,
-              'comentarios': conclusao.comentarios,
-            },
+            'conclusao': conclusao.toMap(),
             if (observacoesRevisao.isNotEmpty) 'observacoesRevisao': observacoesRevisao,
           },
         ),
@@ -668,12 +627,7 @@ class _ProjetosRealizadosPageState extends State<ProjetosRealizadosPage> {
         .reversed;
     for (final entrada in historico) {
       if (entrada.campo != 'status' || entrada.valorNovo != 'aprovado') continue;
-      final conclusao = entrada.detalhes['conclusao'];
-      if (conclusao is! Map || conclusao['cumpre'] is! bool) return null;
-      return ConclusaoQualificacao(
-        cumpre: conclusao['cumpre'] as bool,
-        comentarios: conclusao['comentarios']?.toString() ?? '',
-      );
+      return ConclusaoQualificacao.fromMap(entrada.detalhes['conclusao']);
     }
     return null;
   }

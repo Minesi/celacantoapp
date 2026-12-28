@@ -529,17 +529,19 @@ function extrairConclusao(projeto) {
   const detalhes = aprovacao && aprovacao.detalhes && typeof aprovacao.detalhes === "object" ? aprovacao.detalhes : {};
   const conclusao = detalhes.conclusao && typeof detalhes.conclusao === "object" ? detalhes.conclusao : null;
   const cumpre = conclusao ? booleano(conclusao.cumpre) : null;
-  if (cumpre === null) return null;
-  return { cumpre, comentarios: texto(conclusao.comentarios) };
+  // Informativo (Nitrogênio): vale sozinho (cumpre null) ou junto de Cumpre/Não cumpre.
+  const informativo = conclusao !== null && booleano(conclusao.informativo) === true;
+  if (cumpre === null && !informativo) return null;
+  return { cumpre, ...(informativo ? { informativo } : {}), comentarios: texto(conclusao.comentarios) };
 }
 
 // Qualquer ensaio "Não conforme" torna a conclusão geral "Não cumpre", mesmo que o supervisor tenha
-// marcado "Cumpre" na emissão. Sem conclusão (null), nada muda.
+// marcado "Cumpre" ou só "Informativo" na emissão (a marca Informativo é mantida). Sem conclusão (null), nada muda.
 function conclusaoComResultados(conclusao, resultadosEnsaios) {
   if (!conclusao) return conclusao;
   const lista = Array.isArray(resultadosEnsaios) ? resultadosEnsaios : [];
   const temNaoConforme = lista.some((resultado) => resultado && booleano(resultado.conforme) === false);
-  return temNaoConforme && conclusao.cumpre ? { ...conclusao, cumpre: false } : conclusao;
+  return temNaoConforme && conclusao.cumpre !== false ? { ...conclusao, cumpre: false } : conclusao;
 }
 
 function usuarioPorEmail(usuariosPorEmail, email) {
@@ -849,7 +851,8 @@ function construirDocumento({
     : [assinaturaAtual.papel, "", "", "", "", ""])));
 
   secaoTitulo(TEXTOS.secoes.conclusaoQualificacao);
-  const marcar = (sim) => sim === null || sim === undefined ? "( ) Sim  ( ) Não" : sim ? "(X) Sim  ( ) Não" : "( ) Sim  (X) Não";
+  const informativo = Boolean(conclusao && conclusao.informativo);
+  const marcar = (sim) => `(${sim === true ? "X" : " "}) Sim  (${sim === false ? "X" : " "}) Não${informativo ? "  (X) Informativo" : ""}`;
   blocos.push(paragrafo(TEXTOS.conclusaoObjetivo, "Objetivo:"));
   blocos.push(paragrafo(TEXTOS.conclusaoMetodologia, "Metodologia:"));
   blocos.push(paragrafo(TEXTOS.conclusaoCriterio, "Critério de aceitação:"));
@@ -858,7 +861,11 @@ function construirDocumento({
     [t(TEXTOS.conclusaoPerguntaQualificado), marcar(conclusao && conclusao.cumpre)],
   ]));
   blocos.push(paragrafo(!conclusao || !texto(conclusao.comentarios).trim() ? "-" : texto(conclusao.comentarios).trim(), "Comentários:"));
-  blocos.push(paragrafo(!conclusao ? "A definir na emissão." : conclusao.cumpre ? "CUMPRE" : "NÃO CUMPRE", "Conclusão geral da qualificação de Desempenho:"));
+  const resultadoGeral = !conclusao ? "A definir na emissão." : [
+    typeof conclusao.cumpre === "boolean" && (conclusao.cumpre ? "CUMPRE" : "NÃO CUMPRE"),
+    informativo && "INFORMATIVO",
+  ].filter(Boolean).join(" / ");
+  blocos.push(paragrafo(resultadoGeral, "Conclusão geral da qualificação de Desempenho:"));
 
   const tituloDocumento = t(TEXTOS.titulo);
   return { titulo: tituloDocumento, cabecalho: tituloDocumento, blocos };

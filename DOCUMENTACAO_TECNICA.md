@@ -237,7 +237,9 @@ Ajustes da reunião de 2026-10-29 com a cliente.
   exigido). Em campo há um valor por ponto × parâmetro (`RegrasAnalises.celulas`, rótulo "PTN-356 — Oxigênio
   (ppm)"), digitado como texto (`<1`, `Ausente`; o número é o primeiro valor do texto). A conformidade é
   automática; a Relação I/E (fungos do ponto ÷ fungos do externo, critério < 1,5) é calculada e não é digitada.
-  O ponto externo só mede os parâmetros com `noPontoExterno` (fungos e CO₂). Regras em `lib/regras_analises.dart`
+  A I/E é cortada (não arredondada) em duas casas, como no relatório da cliente, e julgada por esse valor.
+  O ponto externo só mede os parâmetros com `noPontoExterno` (fungos e CO₂); os fungos dele são só referência
+  (`referenciaNoExterno`: critério "N/A", sem julgamento). Regras em `lib/regras_analises.dart`
   com espelho em `functions/regras_analises.js` (mudar os dois juntos).
   Ferramentas: Nitrogênio = Amostrador de Ar e Cromatógrafo Gasoso; Ar Comprimido = Cromatógrafo Gasoso. No Ar
   Climatizado o relatório de referência não tem a tabela de instrumentos: Amostrador de Ar, Analisador de CO2,
@@ -346,7 +348,10 @@ Ajustes da reunião de 2026-10-29 com a cliente.
     testes em `{criterios_<SUFIXO>}`. O Ar Climatizado tem ainda "Avaliação por Amostra" na conclusão
     (`{#conclusaoPontos}`: Aprovado/Reprovado/Informativo por ponto). Sufixos: `VIAVEIS`, `GASES`, `OLEO`,
     `CONTAMINANTES`, `MICROBIOLOGIA`, `CO2`, `CONFORTO`, `PARTICULADO`. Os PDFs originais e a conversão em .docx
-    ficam em `docs/referencias_cliente/`.
+    ficam em `docs/referencias_cliente/`. No Nitrogênio a conclusão tem também "Informativo" (`{SUPERVISORI}`),
+    que vale sozinho ou junto de Cumpre/Não cumpre (`conclusao: {cumpre: true|false|null, informativo: true}`;
+    `lib/conclusao_qualificacao_dialog.dart`). Publicar as Functions antes do app: a versão
+    antiga delas recusa essa conclusão.
 - Padrão comum dos modelos (verificado por teste): termo "Relatório", tabela Revisão `{#revisoes}`
   (preenchida em `index.js`), `{NOME DO CLIENTE}` no rodapé, Registro de Assinaturas com `{#participantes}`,
   conclusão com `{SUPERVISORS}`/`{SUPERVISORN}` e, em cada anexo, `{marca_conf_X}`, `{TECNICO}` e

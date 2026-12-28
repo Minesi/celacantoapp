@@ -171,6 +171,25 @@ void main() {
       expect(RegrasAnalises.numero('<0,58 ppm'), 0.58);
     });
 
+    test('fungos do ponto externo são só referência: critério N/A e sem julgamento', () {
+      final externo = RegrasAnalises.celulas(climatizado, microbiologia).last.parametro;
+      expect(externo.textoCriterio, 'N/A');
+      expect(RegrasAnalises.celulas(climatizado, microbiologia).first.parametro.textoCriterio, '≤ 750 UFC/m³');
+      expect(RegrasAnalises.conformeDoEnsaio(
+          climatizado, microbiologia, ['18', '9', 'Ausente', '33', '7', 'Ausente', '900']), isTrue);
+      expect(RegrasAnalises.conformeDoEnsaio(
+          climatizado, microbiologia, ['800', '9', 'Ausente', '33', '7', 'Ausente', '900']), isFalse);
+      // O CO₂ continua julgado no externo.
+      expect(RegrasAnalises.conformeDoEnsaio(climatizado, TipoEnsaio.dioxidoCarbono, ['500', '500', '701']), isFalse);
+    });
+
+    test('Relação I/E é cortada em duas casas, como no relatório da cliente', () {
+      expect([for (final f in ['14', '18', '22', '29', '32', '33']) RegrasAnalises.relacaoIE(f, '32')],
+          [0.43, 0.56, 0.68, 0.90, 1.0, 1.03]);
+      expect(RegrasAnalises.relacaoIE('1496', '1000'), 1.49);
+      expect(RegrasAnalises.relacaoIE('57', '100'), 0.57);
+    });
+
     test('parâmetros escolhidos e critérios editados na elaboração', () {
       final arComprimido = _sala({
         'equipamento': {

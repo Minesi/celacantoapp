@@ -3,7 +3,7 @@
 #define AppName "Celacanto Relatorios"
 ; scripts/publicar_windows.ps1 passa a versão do pubspec.yaml (/DAppVersion=...).
 #ifndef AppVersion
-  #define AppVersion "1.3.2"
+  #define AppVersion "1.3.3"
 #endif
 #define AppPublisher "Celacanto"
 #define AppExeName "celacantoapp.exe"

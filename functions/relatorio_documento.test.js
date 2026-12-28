@@ -273,3 +273,16 @@ test("ensaio nao conforme torna a conclusao geral Nao cumpre", () => {
   assert.deepEqual(conclusaoComResultados(cumpre, []), cumpre);
   assert.equal(conclusaoComResultados(null, [{ conforme: false }]), null);
 });
+
+test("conclusao Informativo e aceita, e um ensaio nao conforme a torna Nao cumpre", () => {
+  const projeto = { history: [{ campo: "status", valorNovo: "aprovado", detalhes: { conclusao: { cumpre: null, informativo: true, comentarios: "ok" } } }] };
+  const conclusao = extrairConclusao(projeto);
+  assert.deepEqual(conclusao, { cumpre: null, informativo: true, comentarios: "ok" });
+  assert.deepEqual(conclusaoComResultados(conclusao, [{ conforme: null }]), conclusao);
+  assert.deepEqual(conclusaoComResultados(conclusao, [{ conforme: false }]), { cumpre: false, informativo: true, comentarios: "ok" });
+  for (const cumpre of [true, false]) {
+    projeto.history[0].detalhes.conclusao.cumpre = cumpre;
+    assert.deepEqual(extrairConclusao(projeto), { cumpre, informativo: true, comentarios: "ok" });
+  }
+  assert.equal(extrairConclusao({ history: [{ campo: "status", valorNovo: "aprovado", detalhes: { conclusao: { cumpre: null } } }] }), null);
+});
